@@ -164,7 +164,18 @@ struct PilotMapApp: App {
                 Button("Edit Title") { doc.beginEditing() }
                 Divider()
                 Button("Toggle Boundary") { doc.toggleBoundaryOnSelected() }
+                Button("Add Callout") { doc.addCalloutOnSelected() }
+                Button("Add Summary Bracket") { doc.addSummaryBracketOnSelected() }
+                Button("Add Floating Topic") { doc.addFloatingTopic(at: Point2D(x: 240, y: -160), beginEdit: true) }
                 Button("Connect Relationship…") { doc.beginConnectingRelationship() }
+                Divider()
+                Button("Focus on Branch") { doc.focusOnSelectedBranch() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                Button("Split Topic") { doc.splitSelectedTopic() }
+                Button("Merge Selected Topics") { doc.mergeSelectedTopics() }
+                    .disabled(doc.selectedIDs.count < 2)
+                Button("Balance Map") { doc.balanceMap() }
+                Divider()
                 Button("Toggle Task / Done") {
                     if let id = doc.primarySelectedID { doc.toggleTaskDone(for: id) }
                 }

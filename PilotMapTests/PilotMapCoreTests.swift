@@ -857,4 +857,84 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertNil(legacyFolder.iconSize)
         XCTAssertEqual(legacyFolder.resolvedIconSize, 32.0, accuracy: 0.01)
     }
+
+    // MARK: - v1.2.0 Tests (Phase L1a: Floating, Callouts, Summaries, Focus, Split/Merge, Balance, Tags)
+
+    func testFloatingTopicsCalloutsAndSummaryBracketsLayoutAndPersistence() throws {
+        var map = MindMapData.blank(title: "Root")
+        let a = map.addChild(to: map.rootID, title: "Alpha", preferredSide: .right)!
+        let b = map.addChild(to: map.rootID, title: "Beta", preferredSide: .right)!
+        let callout = try XCTUnwrap(map.addCallout(to: a, title: "Important note"))
+        let summary = try XCTUnwrap(map.addSummary(for: [a, b], title: "Phase 1 Summary"))
+        let floatID = map.addFloatingTopic(at: Point2D(x: 320, y: -200), title: "Side Idea")
+        _ = map.addChild(to: floatID, title: "Sub Idea")
+
+        let layout = LayoutEngine.computeLayout(for: map)
+        XCTAssertNotNil(layout.nodes[floatID])
+        XCTAssertNotNil(layout.nodes[callout])
+        XCTAssertNotNil(layout.nodes[summary])
+        XCTAssertEqual(layout.callouts.count, 1)
+        XCTAssertEqual(layout.summaryBrackets.count, 1)
+        XCTAssertEqual(layout.nodes[floatID]!.frame.minX, 320, accuracy: 0.5)
+
+        // Focus mode omits floating topic & unrelated branches
+        let focusedLayout = LayoutEngine.computeLayout(for: map, focusRootID: a)
+        XCTAssertNotNil(focusedLayout.nodes[a])
+        XCTAssertNotNil(focusedLayout.nodes[callout])
+        XCTAssertNil(focusedLayout.nodes[b])
+        XCTAssertNil(focusedLayout.nodes[floatID])
+
+        // Persistence round-trip
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapL1a-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let pkgURL = tempDir.appendingPathComponent("L1a.pilotmap", isDirectory: true)
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.floatingRootIDs, [floatID])
+        XCTAssertEqual(reloaded.summaries.count, 1)
+        XCTAssertEqual(reloaded.nodes[callout]?.isCallout, true)
+        XCTAssertEqual(reloaded.nodes[summary]?.isSummary, true)
+    }
+
+    func testSplitMergeBalanceAndTagExtraction() throws {
+        // Inline #tag and @person accelerator extraction
+        let parsed = MindMapData.extractInlineTags(from: "Launch campaign #marketing @alice #q1")
+        XCTAssertEqual(parsed.cleanTitle, "Launch campaign")
+        XCTAssertEqual(parsed.tags, ["#marketing", "@alice", "#q1"])
+
+        var map = MindMapData.blank(title: "Root")
+        // Split comma-separated topic
+        let listNode = map.addChild(to: map.rootID, title: "Design, Build, Ship", preferredSide: .right)!
+        let splitKids = map.splitNode(listNode)
+        XCTAssertEqual(splitKids.count, 3)
+        XCTAssertEqual(map.nodes[splitKids[0]]?.title, "Design")
+        XCTAssertEqual(map.nodes[splitKids[2]]?.title, "Ship")
+
+        // Merge two topics preserving tags & children
+        let m1 = splitKids[0]
+        let m2 = splitKids[1]
+        map.addTag("#urgent", to: [m1])
+        map.addTag("@bob", to: [m2])
+        _ = map.addChild(to: m2, title: "Subtask")
+        let kept = try XCTUnwrap(map.mergeNodes([m1, m2], into: m1))
+        XCTAssertEqual(kept, m1)
+        XCTAssertNil(map.nodes[m2])
+        XCTAssertEqual(map.nodes[m1]?.tags, ["#urgent", "@bob"])
+        XCTAssertEqual(map.nodes[m1]?.childIDs.count, 1)
+
+        // Tag search hit
+        let tagHits = GlobalSearchEngine.search(query: "@bob", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertEqual(tagHits.first?.matchField, "Tag")
+        XCTAssertEqual(tagHits.first?.topicID, m1)
+
+        // Balance puts branches on both sides
+        let b2 = map.addChild(to: map.rootID, title: "Second", preferredSide: .right)!
+        let b3 = map.addChild(to: map.rootID, title: "Third", preferredSide: .right)!
+        _ = map.addChild(to: b2, title: "C1")
+        _ = map.addChild(to: b3, title: "C2")
+        map.balanceMap()
+        let sides = Set([listNode, b2, b3].compactMap { map.nodes[$0]?.side })
+        XCTAssertEqual(sides, [.left, .right])
+    }
 }

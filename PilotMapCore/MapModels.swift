@@ -1079,6 +1079,28 @@ public struct MapRelationship: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct MapSummary: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var parentID: UUID
+    public var childIDs: [UUID]
+    public var summaryTopicID: UUID
+    public var colorHex: String?
+
+    public init(
+        id: UUID = UUID(),
+        parentID: UUID,
+        childIDs: [UUID],
+        summaryTopicID: UUID,
+        colorHex: String? = nil
+    ) {
+        self.id = id
+        self.parentID = parentID
+        self.childIDs = childIDs
+        self.summaryTopicID = summaryTopicID
+        self.colorHex = colorHex
+    }
+}
+
 // MARK: - Nodes & Map
 
 public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
@@ -1100,6 +1122,10 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
     public var emails: [EmbeddedEmailRef]
     public var mailFolders: [LinkedMailFolderRef]
     public var calendarEvents: [LinkedCalendarEventRef]
+    public var isCallout: Bool
+    public var isSummary: Bool
+    public var floatingOrigin: Point2D?
+    public var tags: [String]
 
     public init(
         id: UUID = UUID(),
@@ -1119,7 +1145,11 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         links: [TopicLink] = [],
         emails: [EmbeddedEmailRef] = [],
         mailFolders: [LinkedMailFolderRef] = [],
-        calendarEvents: [LinkedCalendarEventRef] = []
+        calendarEvents: [LinkedCalendarEventRef] = [],
+        isCallout: Bool = false,
+        isSummary: Bool = false,
+        floatingOrigin: Point2D? = nil,
+        tags: [String] = []
     ) {
         self.id = id
         self.parentID = parentID
@@ -1139,12 +1169,17 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         self.emails = emails
         self.mailFolders = mailFolders
         self.calendarEvents = calendarEvents
+        self.isCallout = isCallout
+        self.isSummary = isSummary
+        self.floatingOrigin = floatingOrigin
+        self.tags = tags
     }
 
     enum CodingKeys: String, CodingKey {
         case id, parentID, childIDs, title, isCollapsed, side, branchColorIndex
         case manualOffset, style, image, notesMarkdown, task, icons, attachments, links
         case emails, mailFolders, calendarEvents
+        case isCallout, isSummary, floatingOrigin, tags
     }
 
     public init(from decoder: Decoder) throws {
@@ -1167,6 +1202,10 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         emails = try c.decodeIfPresent([EmbeddedEmailRef].self, forKey: .emails) ?? []
         mailFolders = try c.decodeIfPresent([LinkedMailFolderRef].self, forKey: .mailFolders) ?? []
         calendarEvents = try c.decodeIfPresent([LinkedCalendarEventRef].self, forKey: .calendarEvents) ?? []
+        isCallout = try c.decodeIfPresent(Bool.self, forKey: .isCallout) ?? false
+        isSummary = try c.decodeIfPresent(Bool.self, forKey: .isSummary) ?? false
+        floatingOrigin = try c.decodeIfPresent(Point2D.self, forKey: .floatingOrigin)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
     }
 }
 
@@ -1186,6 +1225,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
     public var nodes: [UUID: TopicNode]
     public var boundaries: [MapBoundary]
     public var relationships: [MapRelationship]
+    public var floatingRootIDs: [UUID]
+    public var summaries: [MapSummary]
 
     public init(
         schemaVersion: Int = MindMapData.currentSchemaVersion,
@@ -1199,7 +1240,9 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         rootID: UUID,
         nodes: [UUID: TopicNode],
         boundaries: [MapBoundary] = [],
-        relationships: [MapRelationship] = []
+        relationships: [MapRelationship] = [],
+        floatingRootIDs: [UUID] = [],
+        summaries: [MapSummary] = []
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -1213,11 +1256,13 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         self.nodes = nodes
         self.boundaries = boundaries
         self.relationships = relationships
+        self.floatingRootIDs = floatingRootIDs
+        self.summaries = summaries
     }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, createdAt, modifiedAt, layout, themeID, customTheme
-        case rootID, nodes, boundaries, relationships
+        case rootID, nodes, boundaries, relationships, floatingRootIDs, summaries
     }
 
     public init(from decoder: Decoder) throws {
@@ -1246,6 +1291,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         }
         boundaries = try c.decodeIfPresent([MapBoundary].self, forKey: .boundaries) ?? []
         relationships = try c.decodeIfPresent([MapRelationship].self, forKey: .relationships) ?? []
+        floatingRootIDs = try c.decodeIfPresent([UUID].self, forKey: .floatingRootIDs) ?? []
+        summaries = try c.decodeIfPresent([MapSummary].self, forKey: .summaries) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1267,6 +1314,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         try c.encode(stringKeyed, forKey: .nodes)
         try c.encode(boundaries, forKey: .boundaries)
         try c.encode(relationships, forKey: .relationships)
+        try c.encode(floatingRootIDs, forKey: .floatingRootIDs)
+        try c.encode(summaries, forKey: .summaries)
     }
 
     // MARK: - Helpers
@@ -1411,6 +1460,12 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
             }
         }
         walk(rootID)
+        for fid in floatingRootIDs {
+            walk(fid)
+        }
+        for s in summaries {
+            walk(s.summaryTopicID)
+        }
         return result
     }
 

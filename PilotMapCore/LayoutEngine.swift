@@ -142,15 +142,49 @@ public struct RelationshipLayout: Equatable, Identifiable, Sendable {
     }
 }
 
+public struct CalloutLayout: Equatable, Sendable {
+    public var nodeID: UUID
+    public var parentID: UUID
+    public var anchor: Point2D
+    public var frame: Rect2D
+
+    public init(nodeID: UUID, parentID: UUID, anchor: Point2D, frame: Rect2D) {
+        self.nodeID = nodeID
+        self.parentID = parentID
+        self.anchor = anchor
+        self.frame = frame
+    }
+}
+
+public struct SummaryBracketLayout: Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var side: BranchSide
+    public var bracketRect: Rect2D
+    public var tip: Point2D
+    public var summaryTopicID: UUID
+    public var colorHex: String?
+
+    public init(id: UUID, side: BranchSide, bracketRect: Rect2D, tip: Point2D, summaryTopicID: UUID, colorHex: String?) {
+        self.id = id
+        self.side = side
+        self.bracketRect = bracketRect
+        self.tip = tip
+        self.summaryTopicID = summaryTopicID
+        self.colorHex = colorHex
+    }
+}
+
 public struct MapLayoutResult: Equatable, Sendable {
     public var nodes: [UUID: NodeLayout]
     public var orderedNodes: [NodeLayout]
     public var edges: [EdgeLayout]
     public var boundaries: [BoundaryLayout]
     public var relationships: [RelationshipLayout]
+    public var callouts: [CalloutLayout]
+    public var summaryBrackets: [SummaryBracketLayout]
     public var bounds: Rect2D
 
-    public static let empty = MapLayoutResult(nodes: [:], orderedNodes: [], edges: [], boundaries: [], relationships: [], bounds: .zero)
+    public static let empty = MapLayoutResult(nodes: [:], orderedNodes: [], edges: [], boundaries: [], relationships: [], callouts: [], summaryBrackets: [], bounds: .zero)
 
     public init(
         nodes: [UUID: NodeLayout],
@@ -158,6 +192,8 @@ public struct MapLayoutResult: Equatable, Sendable {
         edges: [EdgeLayout],
         boundaries: [BoundaryLayout] = [],
         relationships: [RelationshipLayout] = [],
+        callouts: [CalloutLayout] = [],
+        summaryBrackets: [SummaryBracketLayout] = [],
         bounds: Rect2D
     ) {
         self.nodes = nodes
@@ -165,6 +201,8 @@ public struct MapLayoutResult: Equatable, Sendable {
         self.edges = edges
         self.boundaries = boundaries
         self.relationships = relationships
+        self.callouts = callouts
+        self.summaryBrackets = summaryBrackets
         self.bounds = bounds
     }
 }
@@ -234,6 +272,11 @@ public struct LayoutEngine {
             w = max(w, 205.0 + hPad)
             h += Double(node.calendarEvents.count) * 52.0
         }
+        if !node.tags.isEmpty {
+            let tagW = node.tags.reduce(0.0) { $0 + Double($1.count) * 6.5 + 18.0 }
+            w = max(w, tagW + hPad)
+            h += 22.0
+        }
         if hasNotes || !node.links.isEmpty {
             h += 19.0
         }
@@ -258,13 +301,17 @@ public struct LayoutEngine {
         for map: MindMapData,
         config: LayoutConfig = LayoutConfig(),
         theme: MapTheme = .classic,
+        focusRootID: UUID? = nil,
         measure: (TopicNode, Int) -> Size2D = LayoutEngine.estimatedSize
     ) -> MapLayoutResult {
-        guard let root = map.rootNode else { return .empty }
+        let effectiveRootID = (focusRootID.flatMap { map.nodes[$0] != nil ? $0 : nil }) ?? map.rootID
+        guard let root = map.nodes[effectiveRootID] else { return .empty }
 
         var nodeLayouts: [UUID: NodeLayout] = [:]
         var orderedNodes: [NodeLayout] = []
         var edges: [EdgeLayout] = []
+        var callouts: [CalloutLayout] = []
+        var summaryBrackets: [SummaryBracketLayout] = []
         var sizeCache: [UUID: Size2D] = [:]
 
         func nodeSize(_ node: TopicNode, depth: Int) -> Size2D {
@@ -276,7 +323,10 @@ public struct LayoutEngine {
 
         func visibleChildren(_ node: TopicNode) -> [TopicNode] {
             guard !node.isCollapsed else { return [] }
-            return node.childIDs.compactMap { map.nodes[$0] }
+            return node.childIDs.compactMap { cid in
+                guard let child = map.nodes[cid], !child.isCallout, !child.isSummary else { return nil }
+                return child
+            }
         }
 
         func makeEdge(parentID: UUID, child: TopicNode, from: Point2D, to: Point2D, defaultOrtho: Bool, colorIndex: Int, depth: Int) -> EdgeLayout {
@@ -522,6 +572,107 @@ public struct LayoutEngine {
             placeVerticalBranch(node: root, depth: 0, centerX: 0, anchorY: startY, colorIndex: 0)
         }
 
+        // Place floating topics (only when not focused on a single branch)
+        if focusRootID == nil {
+            for fid in map.floatingRootIDs {
+                guard let fNode = map.nodes[fid] else { continue }
+                let origin = fNode.floatingOrigin ?? Point2D(x: 260, y: -180)
+                let fColor = fNode.branchColorIndex ?? 0
+
+                func fSubtreeH(_ node: TopicNode, depth: Int) -> Double {
+                    let selfH = nodeSize(node, depth: depth).height
+                    let kids = visibleChildren(node)
+                    if kids.isEmpty { return selfH }
+                    let sum = kids.enumerated().reduce(0.0) { acc, pair in
+                        acc + fSubtreeH(pair.element, depth: depth + 1) + (pair.offset < kids.count - 1 ? config.verticalGap : 0)
+                    }
+                    return max(selfH, sum)
+                }
+
+                func placeFloating(_ node: TopicNode, depth: Int, anchorX: Double, centerY: Double) {
+                    let s = nodeSize(node, depth: depth)
+                    let frame = Rect2D(x: anchorX, y: centerY - s.height / 2.0, width: s.width, height: s.height)
+                    recordNode(node, frame: frame, depth: depth == 0 ? 1 : depth + 1, side: .right, colorIndex: fColor)
+                    let kids = visibleChildren(node)
+                    guard !kids.isEmpty else { return }
+                    let heights = kids.map { fSubtreeH($0, depth: depth + 1) }
+                    let totalH = heights.reduce(0, +) + Double(max(0, kids.count - 1)) * config.verticalGap
+                    var curY = centerY - totalH / 2.0
+                    for (i, kid) in kids.enumerated() {
+                        let h = heights[i]
+                        placeFloating(kid, depth: depth + 1, anchorX: frame.maxX + config.horizontalGap, centerY: curY + h / 2.0)
+                        if let kl = nodeLayouts[kid.id] {
+                            let from = Point2D(x: frame.maxX, y: frame.midY)
+                            let to = Point2D(x: kl.frame.minX, y: kl.frame.midY)
+                            edges.append(makeEdge(parentID: node.id, child: kid, from: from, to: to, defaultOrtho: false, colorIndex: fColor, depth: depth + 1))
+                        }
+                        curY += h + config.verticalGap
+                    }
+                }
+                placeFloating(fNode, depth: 0, anchorX: origin.x, centerY: origin.y)
+            }
+        }
+
+        // Place callouts neatly above each parent topic that has callout children
+        for nl in orderedNodes {
+            guard let parent = map.nodes[nl.id], !parent.isCollapsed else { continue }
+            let calloutKids = parent.childIDs.compactMap { cid -> TopicNode? in
+                guard let c = map.nodes[cid], c.isCallout else { return nil }
+                return c
+            }
+            guard !calloutKids.isEmpty else { continue }
+            var curY = nl.frame.minY - 14.0
+            for cNode in calloutKids {
+                let s = nodeSize(cNode, depth: 2)
+                let frame = Rect2D(
+                    x: nl.frame.midX - s.width / 2.0 + 18.0,
+                    y: curY - s.height,
+                    width: s.width,
+                    height: s.height
+                )
+                recordNode(cNode, frame: frame, depth: nl.depth + 1, side: nl.side, colorIndex: nl.branchColorIndex)
+                callouts.append(CalloutLayout(
+                    nodeID: cNode.id,
+                    parentID: nl.id,
+                    anchor: Point2D(x: nl.frame.midX + 6.0, y: nl.frame.minY),
+                    frame: frame
+                ))
+                curY = frame.minY - 12.0
+            }
+        }
+
+        // Place summary brackets and their attached summary topics
+        for s in map.summaries {
+            guard let summaryNode = map.nodes[s.summaryTopicID] else { continue }
+            var combined: Rect2D? = nil
+            var side: BranchSide = .right
+            for cid in s.childIDs {
+                guard let cl = nodeLayouts[cid] else { continue }
+                side = cl.side
+                var box = cl.frame
+                for descID in map.allDescendants(of: cid) {
+                    if let dl = nodeLayouts[descID] { box = box.union(dl.frame) }
+                }
+                combined = combined?.union(box) ?? box
+            }
+            guard let span = combined else { continue }
+            let bracketX = side == .right ? span.maxX + 14.0 : span.minX - 24.0
+            let bracketRect = Rect2D(x: bracketX, y: span.minY + 4.0, width: 10.0, height: max(24.0, span.height - 8.0))
+            let tip = Point2D(x: side == .right ? bracketRect.maxX : bracketRect.minX, y: bracketRect.midY)
+            let sSize = nodeSize(summaryNode, depth: 2)
+            let sX = side == .right ? tip.x + 12.0 : tip.x - 12.0 - sSize.width
+            let sFrame = Rect2D(x: sX, y: tip.y - sSize.height / 2.0, width: sSize.width, height: sSize.height)
+            recordNode(summaryNode, frame: sFrame, depth: 2, side: side, colorIndex: map.effectiveBranchColorIndex(of: s.parentID))
+            summaryBrackets.append(SummaryBracketLayout(
+                id: s.id,
+                side: side,
+                bracketRect: bracketRect,
+                tip: tip,
+                summaryTopicID: summaryNode.id,
+                colorHex: s.colorHex ?? map.effectiveBranchHex(of: s.parentID, theme: theme)
+            ))
+        }
+
         // Compute boundary boxes enclosing each boundary topic + visible descendants
         var boundaryLayouts: [BoundaryLayout] = []
         for b in map.boundaries {
@@ -622,6 +773,8 @@ public struct LayoutEngine {
             edges: edges,
             boundaries: boundaryLayouts,
             relationships: relationshipLayouts,
+            callouts: callouts,
+            summaryBrackets: summaryBrackets,
             bounds: bounds
         )
     }

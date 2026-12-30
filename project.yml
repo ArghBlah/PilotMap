@@ -35,8 +35,8 @@ targets:
       path: PilotMap/Info.plist
       properties:
         CFBundleDisplayName: PilotMap
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "1.2.0"
+        CFBundleVersion: "7"
         LSApplicationCategoryType: public.app-category.productivity
         NSHighResolutionCapable: true
         NSPrincipalClass: NSApplication

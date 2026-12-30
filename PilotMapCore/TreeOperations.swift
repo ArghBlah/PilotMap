@@ -173,6 +173,19 @@ extension MindMapData {
 
         boundaries.removeAll { toRemove.contains($0.topicID) }
         relationships.removeAll { toRemove.contains($0.fromID) || toRemove.contains($0.toID) }
+        floatingRootIDs.removeAll { toRemove.contains($0) }
+        var removedSummaryTopics = Set<UUID>()
+        summaries.removeAll { s in
+            let gone = toRemove.contains(s.summaryTopicID) || s.childIDs.allSatisfy { toRemove.contains($0) }
+            if gone { removedSummaryTopics.insert(s.summaryTopicID) }
+            return gone
+        }
+        for sid in removedSummaryTopics {
+            nodes.removeValue(forKey: sid)
+        }
+        for i in summaries.indices {
+            summaries[i].childIDs.removeAll { toRemove.contains($0) }
+        }
         modifiedAt = Date()
 
         if let next = nextSelection, nodes[next] != nil {
@@ -233,6 +246,8 @@ extension MindMapData {
         for id in moving {
             guard var node = nodes[id] else { continue }
             node.parentID = newParentID
+            node.floatingOrigin = nil
+            floatingRootIDs.removeAll { $0 == id }
             if newParentID == rootID {
                 if let side {
                     node.side = side
@@ -781,5 +796,267 @@ extension MindMapData {
         }
         walk(rootID)
         return ordered
+    }
+
+    // MARK: - Phase L1a: Floating Topics, Callouts, Summary Brackets, Split/Merge, Balance & Tags
+
+    @discardableResult
+    public mutating func addFloatingTopic(at origin: Point2D, title: String = "Floating Topic") -> UUID {
+        let id = UUID()
+        let node = TopicNode(
+            id: id,
+            parentID: nil,
+            childIDs: [],
+            title: title,
+            branchColorIndex: nextBranchColorIndex(),
+            floatingOrigin: origin
+        )
+        nodes[id] = node
+        floatingRootIDs.append(id)
+        modifiedAt = Date()
+        return id
+    }
+
+    public mutating func moveFloatingTopic(_ id: UUID, to origin: Point2D) {
+        guard floatingRootIDs.contains(id), var node = nodes[id] else { return }
+        node.floatingOrigin = origin
+        nodes[id] = node
+        modifiedAt = Date()
+    }
+
+    @discardableResult
+    public mutating func addCallout(to parentID: UUID, title: String = "Callout") -> UUID? {
+        guard var parent = nodes[parentID] else { return nil }
+        let id = UUID()
+        let callout = TopicNode(
+            id: id,
+            parentID: parentID,
+            childIDs: [],
+            title: title,
+            isCallout: true
+        )
+        nodes[id] = callout
+        parent.childIDs.append(id)
+        nodes[parentID] = parent
+        modifiedAt = Date()
+        return id
+    }
+
+    @discardableResult
+    public mutating func addSummary(for selectedChildIDs: [UUID], title: String = "Summary") -> UUID? {
+        let unique = selectedChildIDs.filter { id in
+            guard let n = nodes[id], !n.isCallout, !n.isSummary, id != rootID else { return false }
+            return true
+        }
+        guard let first = unique.first, let parentID = nodes[first]?.parentID, let parent = nodes[parentID] else {
+            return nil
+        }
+        let siblings = unique.filter { nodes[$0]?.parentID == parentID }
+        guard !siblings.isEmpty else { return nil }
+        let ordered = parent.childIDs.filter { siblings.contains($0) }
+        guard !ordered.isEmpty else { return nil }
+
+        let summaryNodeID = UUID()
+        let summaryNode = TopicNode(
+            id: summaryNodeID,
+            parentID: parentID,
+            childIDs: [],
+            title: title,
+            isSummary: true
+        )
+        nodes[summaryNodeID] = summaryNode
+        let summary = MapSummary(
+            parentID: parentID,
+            childIDs: ordered,
+            summaryTopicID: summaryNodeID,
+            colorHex: nil
+        )
+        summaries.append(summary)
+        modifiedAt = Date()
+        return summaryNodeID
+    }
+
+    @discardableResult
+    public mutating func splitNode(_ id: UUID) -> [UUID] {
+        guard let node = nodes[id] else { return [] }
+        let raw = node.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return [] }
+
+        var parts: [String] = []
+        if raw.contains("\n") {
+            parts = raw.components(separatedBy: .newlines)
+        } else if raw.contains(";") {
+            parts = raw.components(separatedBy: ";")
+        } else if raw.contains("|") {
+            parts = raw.components(separatedBy: "|")
+        } else if raw.contains(",") {
+            parts = raw.components(separatedBy: ",")
+        } else {
+            let words = raw.split(separator: " ").map(String.init)
+            guard words.count >= 2 else { return [] }
+            let mid = words.count / 2
+            parts = [words[..<mid].joined(separator: " "), words[mid...].joined(separator: " ")]
+        }
+
+        let clean = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard clean.count >= 2 else { return [] }
+
+        var created: [UUID] = []
+        for piece in clean {
+            if let cid = addChild(to: id, title: piece) {
+                created.append(cid)
+            }
+        }
+        return created
+    }
+
+    @discardableResult
+    public mutating func mergeNodes(_ ids: Set<UUID>, into primaryID: UUID) -> UUID? {
+        guard var primary = nodes[primaryID] else { return nil }
+        let absorbed = ids.filter { id in
+            id != primaryID && id != rootID && nodes[id] != nil && !isDescendant(primaryID, of: id)
+        }
+        guard !absorbed.isEmpty else { return nil }
+
+        var titles = [primary.title]
+        var notesList = primary.notesMarkdown.map { [$0] } ?? []
+
+        for otherID in absorbed {
+            guard let other = nodes[otherID] else { continue }
+            titles.append(other.title)
+            if let n = other.notesMarkdown, !n.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                notesList.append(n)
+            }
+            for icon in other.icons where !primary.icons.contains(icon) { primary.icons.append(icon) }
+            for tag in other.tags where !primary.tags.contains(tag) { primary.tags.append(tag) }
+            primary.links.append(contentsOf: other.links)
+            primary.attachments.append(contentsOf: other.attachments)
+            for em in other.emails where !primary.emails.contains(where: { $0.conversationKey == em.conversationKey }) {
+                primary.emails.append(em)
+            }
+            for f in other.mailFolders where !primary.mailFolders.contains(where: { $0.account == f.account && $0.path == f.path }) {
+                primary.mailFolders.append(f)
+            }
+            for ev in other.calendarEvents where !primary.calendarEvents.contains(where: { $0.eventID == ev.eventID && $0.calendarID == ev.calendarID }) {
+                primary.calendarEvents.append(ev)
+            }
+            if primary.task == nil, let t = other.task {
+                primary.task = t
+            }
+            if primary.image == nil, let img = other.image {
+                primary.image = img
+            }
+            // Reparent other's children into primary
+            for cid in other.childIDs where nodes[cid] != nil {
+                if !primary.childIDs.contains(cid) {
+                    primary.childIDs.append(cid)
+                    nodes[cid]?.parentID = primaryID
+                }
+            }
+        }
+
+        primary.title = titles.joined(separator: " / ")
+        primary.notesMarkdown = notesList.isEmpty ? nil : notesList.joined(separator: "\n\n---\n\n")
+        nodes[primaryID] = primary
+
+        // Remove absorbed nodes directly (their children are already reparented)
+        for otherID in absorbed {
+            if let pID = nodes[otherID]?.parentID, var parent = nodes[pID] {
+                parent.childIDs.removeAll { $0 == otherID }
+                nodes[pID] = parent
+            }
+            nodes.removeValue(forKey: otherID)
+            floatingRootIDs.removeAll { $0 == otherID }
+            boundaries.removeAll { $0.topicID == otherID }
+            for i in relationships.indices {
+                if relationships[i].fromID == otherID { relationships[i].fromID = primaryID }
+                if relationships[i].toID == otherID { relationships[i].toID = primaryID }
+            }
+        }
+        relationships.removeAll { $0.fromID == $0.toID }
+        modifiedAt = Date()
+        return primaryID
+    }
+
+    public mutating func balanceMap() {
+        guard let root = nodes[rootID] else { return }
+        let mainIDs = root.childIDs.filter { id in
+            guard let n = nodes[id] else { return false }
+            return !n.isCallout && !n.isSummary
+        }
+        guard !mainIDs.isEmpty else { return }
+
+        // Weight each main branch by its total visible node count
+        let weighted = mainIDs.map { id -> (UUID, Int) in
+            (id, 1 + allDescendants(of: id).count)
+        }.sorted { $0.1 > $1.1 }
+
+        var rightWeight = 0
+        var leftWeight = 0
+        for (id, weight) in weighted {
+            guard var node = nodes[id] else { continue }
+            if rightWeight <= leftWeight {
+                node.side = .right
+                rightWeight += weight
+            } else {
+                node.side = .left
+                leftWeight += weight
+            }
+            node.manualOffset = nil
+            nodes[id] = node
+        }
+        modifiedAt = Date()
+    }
+
+    public mutating func addTag(_ rawTag: String, to ids: Set<UUID>) {
+        let cleaned = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        let normalized = (cleaned.hasPrefix("#") || cleaned.hasPrefix("@")) ? cleaned : "#\(cleaned)"
+        var changed = false
+        for id in ids {
+            guard var node = nodes[id] else { continue }
+            if !node.tags.contains(where: { $0.caseInsensitiveCompare(normalized) == .orderedSame }) {
+                node.tags.append(normalized)
+                nodes[id] = node
+                changed = true
+            }
+        }
+        if changed { modifiedAt = Date() }
+    }
+
+    public mutating func removeTag(_ tag: String, from ids: Set<UUID>) {
+        var changed = false
+        for id in ids {
+            guard var node = nodes[id] else { continue }
+            let before = node.tags.count
+            node.tags.removeAll { $0.caseInsensitiveCompare(tag) == .orderedSame }
+            if node.tags.count != before {
+                nodes[id] = node
+                changed = true
+            }
+        }
+        if changed { modifiedAt = Date() }
+    }
+
+    /// Extracts inline `#tag` and `@person` accelerators from a typed topic title.
+    public static func extractInlineTags(from rawTitle: String) -> (cleanTitle: String, tags: [String]) {
+        let tokens = rawTitle.components(separatedBy: .whitespaces)
+        var kept: [String] = []
+        var found: [String] = []
+        for token in tokens {
+            if token.count >= 2 && (token.hasPrefix("#") || token.hasPrefix("@")) {
+                let body = token.dropFirst().trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?()[]{}"))
+                if !body.isEmpty && !body.contains(where: { $0 == "#" || $0 == "@" }) {
+                    let tag = String(token.prefix(1)) + body
+                    if !found.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+                        found.append(tag)
+                    }
+                    continue
+                }
+            }
+            kept.append(token)
+        }
+        let cleaned = kept.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return (cleaned.isEmpty ? rawTitle.trimmingCharacters(in: .whitespacesAndNewlines) : cleaned, found)
     }
 }

@@ -70,6 +70,7 @@ final class MapDocumentController {
 
     // Unified selection for inline topic elements (1-click select, double-click / Space open, Delete removes ONLY this item)
     var selectedTopicItem: SelectedTopicItem?
+    var focusedBranchRootID: UUID?
 
     // Interactive modes
     var isConnectingRelationship: Bool = false
@@ -134,6 +135,7 @@ final class MapDocumentController {
         latestLayout = LayoutEngine.computeLayout(
             for: map,
             theme: activeTheme,
+            focusRootID: focusedBranchRootID,
             measure: TopicTextMeasurer.measure
         )
     }
@@ -150,6 +152,7 @@ final class MapDocumentController {
         packageURL = url
         selectedRelationshipID = nil
         selectedTopicItem = nil
+        focusedBranchRootID = nil
         isConnectingRelationship = false
         relationshipSourceID = nil
         editingNodeID = nil
@@ -460,15 +463,154 @@ final class MapDocumentController {
         editingNodeID = nil
         pendingEditIsNewNode = false
 
-        if !trimmed.isEmpty && trimmed != existingTitle {
-            performMutation(actionName: "Edit Topic") { m in
-                m.renameNode(id, to: trimmed)
+        if !trimmed.isEmpty {
+            let parsed = MindMapData.extractInlineTags(from: trimmed)
+            if parsed.cleanTitle != existingTitle || !parsed.tags.isEmpty {
+                performMutation(actionName: "Edit Topic") { m in
+                    if parsed.cleanTitle != existingTitle {
+                        m.renameNode(id, to: parsed.cleanTitle)
+                    }
+                    for tag in parsed.tags {
+                        m.addTag(tag, to: [id])
+                    }
+                }
             }
         }
         if addChildAfter {
             addChild(to: id, beginEdit: true)
         } else {
             focusCanvasRequestID &+= 1
+        }
+    }
+
+    // MARK: - Phase L1a: Floating Topics, Focus/Drill-Down, Callouts, Summaries, Split/Merge, Balance & Tags
+
+    func focusOnSelectedBranch() {
+        guard let id = primarySelectedID, id != map.rootID, map.nodes[id] != nil else { return }
+        focusedBranchRootID = id
+        recomputeLayout()
+        layoutVersion &+= 1
+        requestFitToWindow()
+    }
+
+    func focusBranch(_ id: UUID) {
+        if id == map.rootID {
+            exitBranchFocus()
+            return
+        }
+        guard map.nodes[id] != nil else { return }
+        focusedBranchRootID = id
+        recomputeLayout()
+        layoutVersion &+= 1
+        requestFitToWindow()
+    }
+
+    func exitBranchFocus() {
+        guard focusedBranchRootID != nil else { return }
+        focusedBranchRootID = nil
+        recomputeLayout()
+        layoutVersion &+= 1
+        requestFitToWindow()
+    }
+
+    func addFloatingTopic(at origin: Point2D, beginEdit: Bool = true) {
+        var newID: UUID?
+        performMutation(actionName: "Add Floating Topic") { m in
+            newID = m.addFloatingTopic(at: origin)
+        }
+        if let newID {
+            select(newID)
+            if beginEdit {
+                self.beginEditing(newID)
+            }
+        }
+    }
+
+    func previewMoveFloatingTopic(_ id: UUID, to origin: Point2D) {
+        guard map.floatingRootIDs.contains(id) else { return }
+        map.moveFloatingTopic(id, to: origin)
+        recomputeLayout()
+    }
+
+    func commitMoveFloatingTopic(beforeMap: MindMapData) {
+        guard map != beforeMap else { return }
+        undoHistory.record(previousState: beforeMap, label: "Move Floating Topic")
+        map.modifiedAt = Date()
+        recomputeLayout()
+        layoutVersion &+= 1
+        scheduleAutoSave()
+    }
+
+    func addCalloutOnSelected() {
+        let parentID = primarySelectedID ?? map.rootID
+        var newID: UUID?
+        performMutation(actionName: "Add Callout") { m in
+            newID = m.addCallout(to: parentID)
+        }
+        if let newID {
+            select(newID)
+            beginEditing(newID)
+        }
+    }
+
+    func addSummaryBracketOnSelected() {
+        let ids = map.topLevelIDs(from: selectedIDs)
+        var newID: UUID?
+        performMutation(actionName: "Add Summary Bracket") { m in
+            newID = m.addSummary(for: ids)
+        }
+        if let newID {
+            select(newID)
+            beginEditing(newID)
+        } else {
+            onError?("Select one or more sibling topics (not the central topic) to wrap with a summary bracket.")
+        }
+    }
+
+    func splitSelectedTopic() {
+        guard let id = primarySelectedID else { return }
+        var created: [UUID] = []
+        performMutation(actionName: "Split Topic") { m in
+            created = m.splitNode(id)
+        }
+        if created.isEmpty {
+            onError?("Add a comma, semicolon, line break, or multiple words to split this topic into subtopics.")
+        } else {
+            setSelection(Set(created), primary: created.first)
+        }
+    }
+
+    func mergeSelectedTopics() {
+        guard selectedIDs.count >= 2, let primary = primarySelectedID else {
+            onError?("Select at least two topics to merge them together.")
+            return
+        }
+        let ids = selectedIDs
+        var kept: UUID?
+        performMutation(actionName: "Merge Topics") { m in
+            kept = m.mergeNodes(ids, into: primary)
+        }
+        if let kept {
+            select(kept)
+        }
+    }
+
+    func balanceMap() {
+        performMutation(actionName: "Balance Map") { m in
+            m.balanceMap()
+        }
+        requestFitToWindow()
+    }
+
+    func addTag(_ tag: String, to nodeID: UUID) {
+        performMutation(actionName: "Add Tag") { m in
+            m.addTag(tag, to: [nodeID])
+        }
+    }
+
+    func removeTag(_ tag: String, from nodeID: UUID) {
+        performMutation(actionName: "Remove Tag") { m in
+            m.removeTag(tag, from: [nodeID])
         }
     }
 

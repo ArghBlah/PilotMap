@@ -16,7 +16,10 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 195, ideal: 225, max: 300)
         } detail: {
             VStack(spacing: 0) {
-                // Active mode banner (Format Painter or Connecting Relationship)
+                // Active mode banner (Focus Breadcrumb, Format Painter, or Connecting Relationship)
+                if let focusID = doc.focusedBranchRootID {
+                    focusBreadcrumbBar(focusID: focusID)
+                }
                 if doc.isConnectingRelationship {
                     modeBanner(
                         icon: "arrow.triangle.swap",
@@ -102,6 +105,11 @@ struct ContentView: View {
                     Label("PilotMail", systemImage: "envelope.badge.person.crop")
                 }
                 .help("Embed emails, link folders, sync to-dos & calendar events from PilotMail")
+
+                Button { doc.balanceMap() } label: {
+                    Label("Balance", systemImage: "scale.3d")
+                }
+                .help("Auto-Balance branches evenly around the central topic")
 
                 Divider()
 
@@ -205,6 +213,49 @@ struct ContentView: View {
         } message: {
             Text(library.lastError ?? "")
         }
+    }
+
+    private func focusBreadcrumbBar(focusID: UUID) -> some View {
+        let trail: [(UUID, String)] = {
+            var items: [(UUID, String)] = []
+            var cur: UUID? = focusID
+            var visited = Set<UUID>()
+            while let cid = cur, !visited.contains(cid), let n = doc.map.nodes[cid] {
+                visited.insert(cid)
+                items.append((cid, n.title))
+                cur = n.parentID
+            }
+            return items.reversed()
+        }()
+        return HStack(spacing: 6) {
+            Image(systemName: "scope").foregroundStyle(.indigo)
+            Text("Focus:")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+            ForEach(Array(trail.enumerated()), id: \.element.0) { idx, pair in
+                if idx > 0 {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+                Button(pair.1) {
+                    doc.focusBranch(pair.0)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11.5, weight: idx == trail.count - 1 ? .bold : .regular))
+                .foregroundStyle(idx == trail.count - 1 ? .primary : Color.accentColor)
+                .lineLimit(1)
+            }
+            Spacer()
+            Button("Exit Focus") {
+                doc.exitBranchFocus()
+            }
+            .controlSize(.small)
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.indigo.opacity(0.12))
     }
 
     private func modeBanner(icon: String, text: String, color: Color, onCancel: @escaping () -> Void) -> some View {
@@ -424,11 +475,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "6"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "7"
     }
 
     private var saveDotColor: Color {

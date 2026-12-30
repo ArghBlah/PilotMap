@@ -36,6 +36,7 @@ private enum CanvasInteraction {
     case marquee(startCanvas: CGPoint, currentCanvas: CGPoint, initialSelection: Set<UUID>)
     case potentialNodeDrag(nodeID: UUID, startView: CGPoint, startCanvas: CGPoint, movingIDs: [UUID])
     case draggingNodes(movingIDs: [UUID], currentCanvas: CGPoint, dropTarget: DropTarget?)
+    case draggingFloatingTopic(nodeID: UUID, startCanvas: CGPoint, initialOrigin: Point2D, beforeMap: MindMapData)
     case draggingRelationshipHandle(relID: UUID, handle: RelationshipHandleKind, beforeMap: MindMapData)
     case resizingItem(target: SelectedTopicItem, startCanvas: CGPoint, initialSize: Double, aspectRatio: Double, beforeMap: MindMapData)
 }
@@ -801,7 +802,12 @@ final class MindMapCanvasNSView: NSView {
             return
         }
 
-        // Empty canvas → marquee selection
+        // Empty canvas → double-click creates a Floating Topic; drag draws marquee selection
+        if event.clickCount == 2 {
+            controller.addFloatingTopic(at: Point2D(cp), beginEdit: true)
+            needsDisplay = true
+            return
+        }
         let initial: Set<UUID> = (mods.contains(.command) || mods.contains(.shift)) ? controller.selectedIDs : []
         preMarqueeSelection = controller.selectedIDs
         interaction = .marquee(startCanvas: cp, currentCanvas: cp, initialSelection: initial)
@@ -841,12 +847,30 @@ final class MindMapCanvasNSView: NSView {
             }
             if !sel.isEmpty { controller.setSelection(sel) }
             needsDisplay = true
-        case .potentialNodeDrag(_, let startView, _, let movingIDs):
+        case .potentialNodeDrag(let nodeID, let startView, let startCanvas, let movingIDs):
             if hypot(vp.x - startView.x, vp.y - startView.y) > 5 {
-                let drop = computeDropTarget(at: cp, movingIDs: movingIDs)
-                interaction = .draggingNodes(movingIDs: movingIDs, currentCanvas: cp, dropTarget: drop)
+                if movingIDs.count == 1,
+                   controller.map.floatingRootIDs.contains(nodeID),
+                   let origin = controller.map.nodes[nodeID]?.floatingOrigin {
+                    interaction = .draggingFloatingTopic(
+                        nodeID: nodeID,
+                        startCanvas: startCanvas,
+                        initialOrigin: origin,
+                        beforeMap: controller.map
+                    )
+                } else {
+                    let drop = computeDropTarget(at: cp, movingIDs: movingIDs)
+                    interaction = .draggingNodes(movingIDs: movingIDs, currentCanvas: cp, dropTarget: drop)
+                }
                 needsDisplay = true
             }
+        case .draggingFloatingTopic(let nodeID, let startCanvas, let initialOrigin, _):
+            let newOrigin = Point2D(
+                x: initialOrigin.x + Double(cp.x - startCanvas.x),
+                y: initialOrigin.y + Double(cp.y - startCanvas.y)
+            )
+            controller.previewMoveFloatingTopic(nodeID, to: newOrigin)
+            needsDisplay = true
         case .draggingNodes(let movingIDs, _, _):
             let drop = computeDropTarget(at: cp, movingIDs: movingIDs)
             interaction = .draggingNodes(movingIDs: movingIDs, currentCanvas: cp, dropTarget: drop)
@@ -902,6 +926,8 @@ final class MindMapCanvasNSView: NSView {
             if let drop = dropTarget {
                 controller.reparent(ids: movingIDs, to: drop.parentID, atIndex: drop.insertIndex, side: drop.side)
             }
+        case .draggingFloatingTopic(_, _, _, let beforeMap):
+            controller.commitMoveFloatingTopic(beforeMap: beforeMap)
         case .draggingRelationshipHandle(_, _, let beforeMap):
             controller.commitRelationshipGeometry(beforeMap: beforeMap)
             NSCursor.arrow.set()
@@ -1111,6 +1137,22 @@ final class MindMapCanvasNSView: NSView {
             mailItem.target = self
 
             menu.addItem(.separator())
+            let calloutItem = menu.addItem(withTitle: "Add Callout", action: #selector(ctxAddCallout), keyEquivalent: "")
+            calloutItem.target = self
+            if !isRoot {
+                let sumItem = menu.addItem(withTitle: "Add Summary Bracket", action: #selector(ctxAddSummary), keyEquivalent: "")
+                sumItem.target = self
+                let focusItem = menu.addItem(withTitle: "Focus on Branch (Drill Down)", action: #selector(ctxFocusBranch), keyEquivalent: "")
+                focusItem.target = self
+            }
+            let splitItem = menu.addItem(withTitle: "Split Topic into Subtopics", action: #selector(ctxSplit), keyEquivalent: "")
+            splitItem.target = self
+            if controller.selectedIDs.count >= 2 {
+                let mergeItem = menu.addItem(withTitle: "Merge Selected Topics", action: #selector(ctxMerge), keyEquivalent: "")
+                mergeItem.target = self
+            }
+
+            menu.addItem(.separator())
             if !isRoot {
                 let dupItem = menu.addItem(withTitle: "Duplicate", action: #selector(ctxDuplicate), keyEquivalent: "")
                 dupItem.target = self
@@ -1136,6 +1178,11 @@ final class MindMapCanvasNSView: NSView {
         } else {
             let addMain = menu.addItem(withTitle: "Add Main Topic", action: #selector(ctxAddMainTopic), keyEquivalent: "")
             addMain.target = self
+            let addFloat = menu.addItem(withTitle: "Add Floating Topic Here", action: #selector(ctxAddFloating), keyEquivalent: "")
+            addFloat.target = self
+            addFloat.representedObject = NSValue(point: cp)
+            let balItem = menu.addItem(withTitle: "Balance Map", action: #selector(ctxBalance), keyEquivalent: "")
+            balItem.target = self
             menu.addItem(.separator())
             let fitItem = menu.addItem(withTitle: "Fit to Window", action: #selector(ctxFit), keyEquivalent: "")
             fitItem.target = self
@@ -1156,6 +1203,17 @@ final class MindMapCanvasNSView: NSView {
     @objc private func ctxToggleTask() { if let id = controller?.primarySelectedID { controller?.toggleTaskDone(for: id) } }
     @objc private func ctxOpenNotes() { controller?.showInspector = true; controller?.inspectorTab = .notes }
     @objc private func ctxAttachPilotMail() { controller?.showPilotMailPicker = true }
+    @objc private func ctxAddCallout() { controller?.addCalloutOnSelected() }
+    @objc private func ctxAddSummary() { controller?.addSummaryBracketOnSelected() }
+    @objc private func ctxFocusBranch() { controller?.focusOnSelectedBranch() }
+    @objc private func ctxSplit() { controller?.splitSelectedTopic() }
+    @objc private func ctxMerge() { controller?.mergeSelectedTopics() }
+    @objc private func ctxBalance() { controller?.balanceMap() }
+    @objc private func ctxAddFloating(_ sender: NSMenuItem) {
+        if let ptVal = sender.representedObject as? NSValue {
+            controller?.addFloatingTopic(at: Point2D(ptVal.pointValue), beginEdit: true)
+        }
+    }
     @objc private func ctxDuplicate() { controller?.duplicateSelected() }
     @objc private func ctxCopy() { controller?.copySelectedToPasteboard() }
     @objc private func ctxPaste() { controller?.pasteFromPasteboard() }

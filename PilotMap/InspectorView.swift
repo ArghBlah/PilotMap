@@ -16,6 +16,7 @@ struct InspectorView: View {
                         Text(tab.rawValue).tag(tab)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -356,6 +357,9 @@ private struct StyleInspectorTab: View {
                     }
                 }
             }
+
+            // Tags (#tag / @person)
+            TagsInspectorSection(controller: controller, node: node)
 
             // Embedded Image
             section("Embedded Image") {
@@ -1222,6 +1226,65 @@ private struct TaskAndLinksInspectorTab: View {
         }
         .padding(20)
         .frame(width: 380)
+    }
+}
+
+private struct TagsInspectorSection: View {
+    @Bindable var controller: MapDocumentController
+    let node: TopicNode
+    @State private var draftTag: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("TAGS (#TAG / @PERSON)")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+
+            if !node.tags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(node.tags, id: \.self) { tag in
+                            let isPerson = tag.hasPrefix("@")
+                            let tint: Color = isPerson ? .blue : .teal
+                            HStack(spacing: 3) {
+                                Text(tag).font(.caption2.weight(.semibold))
+                                Button {
+                                    controller.removeTag(tag, from: node.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8, weight: .bold))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .foregroundStyle(tint)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(tint.opacity(0.14), in: Capsule())
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 6) {
+                TextField("Add #tag or @person", text: $draftTag)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .onSubmit(commitTag)
+                Button("Add", action: commitTag)
+                    .controlSize(.small)
+                    .disabled(draftTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            Text("Tip: Type #tag or @name directly in any topic title to auto-tag it.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private func commitTag() {
+        let trimmed = draftTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        controller.addTag(trimmed, to: node.id)
+        draftTag = ""
     }
 }
 

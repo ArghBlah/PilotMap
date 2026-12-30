@@ -157,6 +157,18 @@ public enum GlobalSearchEngine {
                     matchField: "Calendar",
                     snippet: "\(event.title)\(event.calendarName.isEmpty ? "" : " — \(event.calendarName)")"
                 ))
+            } else if let tag = node.tags.first(where: { $0.lowercased().contains(q) }) {
+                hits.append(SearchHit(
+                    id: "\(map.id)|\(id)|tag|\(tag)",
+                    mapID: map.id,
+                    mapTitle: map.title,
+                    packageURL: url,
+                    topicID: id,
+                    topicTitle: node.title,
+                    breadcrumb: crumb,
+                    matchField: "Tag",
+                    snippet: tag
+                ))
             }
 
             if let b = map.boundary(for: id), let label = b.label, label.lowercased().contains(q) {
@@ -179,6 +191,12 @@ public enum GlobalSearchEngine {
         }
 
         walk(map.rootID)
+        for fid in map.floatingRootIDs {
+            walk(fid)
+        }
+        for s in map.summaries {
+            walk(s.summaryTopicID)
+        }
 
         for rel in map.relationships {
             guard let label = rel.label, label.lowercased().contains(q),

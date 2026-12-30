@@ -118,6 +118,16 @@ final class MapCanvasRenderer {
             drawEdge(ctx: ctx, edge: edge, colors: colors)
         }
 
+        // 2b. Summary curly brackets (connecting covered sibling branches to their summary topic)
+        for sb in layout.summaryBrackets {
+            drawSummaryBracket(ctx: ctx, sb: sb, colors: colors)
+        }
+
+        // 2c. Callout pointer tails (connecting callout speech bubbles to their parent topic)
+        for cl in layout.callouts {
+            drawCalloutTail(ctx: ctx, callout: cl, colors: colors)
+        }
+
         // 3. Nodes
         for nl in layout.orderedNodes {
             if let cullRect, !nl.frame.cgRect.intersects(cullRect) { continue }
@@ -520,6 +530,7 @@ final class MapCanvasRenderer {
             let hasFolders = !node.mailFolders.isEmpty
             let hasEvents = !node.calendarEvents.isEmpty
             let hasTodo = node.task != nil
+            let hasTags = !node.tags.isEmpty
             let hasFooter = hasNotes || hasLinks
 
             let thumbStripH: CGFloat = hasFiles ? ((node.attachments.prefix(4).map { CGFloat($0.resolvedHeight) }.max() ?? 34) + 8) : 0
@@ -527,9 +538,10 @@ final class MapCanvasRenderer {
             let foldersH: CGFloat = hasFolders ? ((node.mailFolders.map { CGFloat($0.resolvedIconSize) + 20 }.max() ?? 52) + 6) : 0
             let todoH: CGFloat = hasTodo ? ((node.task?.dueDate != nil ? 46 : 30) + 6) : 0
             let eventsH: CGFloat = hasEvents ? CGFloat(node.calendarEvents.count) * 52 : 0
+            let tagsH: CGFloat = hasTags ? 22 : 0
             let footerH: CGFloat = hasFooter ? 19 : 0
 
-            let totalExtrasH = thumbStripH + emailsH + foldersH + todoH + eventsH + footerH
+            let totalExtrasH = thumbStripH + emailsH + foldersH + todoH + eventsH + tagsH + footerH
             let titleRowRect = CGRect(
                 x: contentRect.minX,
                 y: contentRect.minY,
@@ -539,18 +551,13 @@ final class MapCanvasRenderer {
 
             var cursorX = titleRowRect.minX
 
-            // Icons & markers
+            // Icons & markers (crisp vector SF Symbols)
             for iconID in node.icons.prefix(5) {
                 guard let info = TopicIconCatalog.item(for: iconID) else { continue }
                 let iconSize: CGFloat = 14
                 let ir = CGRect(x: cursorX, y: titleRowRect.midY - iconSize / 2, width: iconSize, height: iconSize)
-                if let sym = NSImage(systemSymbolName: info.symbolName, accessibilityDescription: info.label) {
-                    let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-                    let tint = NSColor(hex: info.tintHex) ?? branchColor
-                    if let tinted = sym.withSymbolConfiguration(config)?.tinted(with: tint) {
-                        tinted.draw(in: ir)
-                    }
-                }
+                let tint = NSColor(hex: info.tintHex) ?? branchColor
+                VectorIconDrawer.drawVectorSFSymbol(info.symbolName, in: ir, pointSize: 12, weight: .semibold, color: tint)
                 cursorX += iconSize + 3
             }
 
@@ -627,12 +634,7 @@ final class MapCanvasRenderer {
                         ctx.setStrokeColor((colors.isDark ? NSColor(white: 0.14, alpha: 1.0) : NSColor.white).cgColor)
                         ctx.setLineWidth(1.2)
                         ctx.strokePath()
-                        if let sym = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Linked file") {
-                            let cfg = NSImage.SymbolConfiguration(pointSize: max(7, br * 0.52), weight: .bold)
-                            if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: .white) {
-                                tinted.draw(in: badgeRect.insetBy(dx: br * 0.18, dy: br * 0.18))
-                            }
-                        }
+                        VectorIconDrawer.drawPaperclip(ctx: ctx, in: badgeRect.insetBy(dx: br * 0.16, dy: br * 0.16), color: .white)
                     }
 
                     if isSelected && !isExport {
@@ -681,12 +683,7 @@ final class MapCanvasRenderer {
                 ctx.strokePath()
 
                 let iconRect = CGRect(x: er.minX + 7, y: er.midY - 12, width: 28, height: 24)
-                if let sym = NSImage(systemSymbolName: "envelope.fill", accessibilityDescription: "Email") {
-                    let cfg = NSImage.SymbolConfiguration(pointSize: 22, weight: .regular)
-                    if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: isRoot ? .white : .systemIndigo) {
-                        drawAspectFit(image: tinted, in: iconRect, alpha: 1.0)
-                    }
-                }
+                VectorIconDrawer.drawEnvelope(ctx: ctx, in: iconRect, color: isRoot ? .white : .systemIndigo)
 
                 let textX = iconRect.maxX + 8
                 let maxTW = max(20, er.maxX - textX - 8)
@@ -742,14 +739,8 @@ final class MapCanvasRenderer {
                     }
 
                     let iconRect = CGRect(x: fr.midX - iconSz / 2, y: fr.minY + 2, width: iconSz, height: iconSz)
-                    let symName = folder.isLabel ? "tag.fill" : "folder.fill"
                     let tint: NSColor = isRoot ? .white : (folder.isLabel ? .systemTeal : .systemBlue)
-                    if let sym = NSImage(systemSymbolName: symName, accessibilityDescription: folder.name) {
-                        let cfg = NSImage.SymbolConfiguration(pointSize: iconSz * 0.85, weight: .regular)
-                        if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: tint) {
-                            drawAspectFit(image: tinted, in: iconRect, alpha: 1.0)
-                        }
-                    }
+                    VectorIconDrawer.drawFolder(ctx: ctx, in: iconRect, color: tint, isTag: folder.isLabel)
 
                     let lPara = NSMutableParagraphStyle()
                     lPara.alignment = .center
@@ -811,9 +802,8 @@ final class MapCanvasRenderer {
                 ]
                 (headline as NSString).draw(in: CGRect(x: textX, y: cbRect.minY, width: maxTW, height: 15), withAttributes: hAttrs)
 
-                if task.pilotMailTodoID?.isEmpty == false,
-                   let syncSym = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Synced with PilotMail") {
-                    syncSym.tinted(with: .systemIndigo).draw(in: CGRect(x: tr.maxX - 18, y: cbRect.minY + 1, width: 12, height: 12))
+                if task.pilotMailTodoID?.isEmpty == false {
+                    VectorIconDrawer.drawSync(ctx: ctx, in: CGRect(x: tr.maxX - 18, y: cbRect.minY + 1, width: 12, height: 12), color: .systemIndigo)
                 }
 
                 if let due = task.dueDate {
@@ -846,14 +836,8 @@ final class MapCanvasRenderer {
                 ctx.setLineWidth(isSelected ? 2.2 : 1.1)
                 ctx.strokePath()
 
-                let iconRect = CGRect(x: cr.minX + 8, y: cr.midY - 9, width: 18, height: 18)
-                let symName = ev.linkWholeSeries ? "repeat.circle.fill" : "calendar"
-                if let sym = NSImage(systemSymbolName: symName, accessibilityDescription: "Calendar Event") {
-                    let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
-                    if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: .systemPurple) {
-                        drawAspectFit(image: tinted, in: iconRect, alpha: 1.0)
-                    }
-                }
+                let iconRect = CGRect(x: cr.minX + 7, y: cr.midY - 14, width: 28, height: 28)
+                VectorIconDrawer.drawCalendar(ctx: ctx, in: iconRect, color: .systemPurple, isRepeating: ev.linkWholeSeries)
 
                 let textX = iconRect.maxX + 8
                 let maxTW = max(20, cr.maxX - textX - 8)
@@ -886,27 +870,48 @@ final class MapCanvasRenderer {
                 sectionY += 52
             }
 
-            // 6. Compact Footer badges (notes & web/topic links only)
+            // 5b. Tag pills (#tag / @person)
+            if hasTags {
+                var tx = contentRect.minX
+                let tagFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+                for tag in node.tags {
+                    let isPerson = tag.hasPrefix("@")
+                    let fg = isPerson ? NSColor.systemBlue : NSColor.systemTeal
+                    let tAttrs: [NSAttributedString.Key: Any] = [
+                        .font: tagFont,
+                        .foregroundColor: isRoot ? NSColor.white : fg
+                    ]
+                    let sz = (tag as NSString).size(withAttributes: tAttrs)
+                    let pillW = sz.width + 12
+                    if tx + pillW > contentRect.maxX + 4 { break }
+                    let pr = CGRect(x: tx, y: sectionY + 2, width: pillW, height: 16)
+                    let pp = CGPath(roundedRect: pr, cornerWidth: 8, cornerHeight: 8, transform: nil)
+                    ctx.addPath(pp)
+                    ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.24) : fg.withAlphaComponent(0.16)).cgColor)
+                    ctx.fillPath()
+                    (tag as NSString).draw(at: CGPoint(x: pr.minX + 6, y: pr.midY - sz.height / 2), withAttributes: tAttrs)
+                    tx += pillW + 4
+                }
+                sectionY += 22
+            }
+
+            // 6. Compact Footer badges (notes & web/topic links only — crisp vector icons)
             if hasFooter {
                 let fy = contentRect.maxY - 16
                 var fx = contentRect.minX
 
                 if hasNotes {
                     let nr = CGRect(x: fx, y: fy, width: 15, height: 15)
-                    if let sym = NSImage(systemSymbolName: "doc.text.fill", accessibilityDescription: "Notes") {
-                        let tint = isRoot ? NSColor.white.withAlphaComponent(0.85) : NSColor.secondaryLabelColor
-                        sym.tinted(with: tint).draw(in: nr.insetBy(dx: 1, dy: 1))
-                    }
+                    let tint = isRoot ? NSColor.white.withAlphaComponent(0.85) : NSColor.secondaryLabelColor
+                    VectorIconDrawer.drawNotes(ctx: ctx, in: nr.insetBy(dx: 0.5, dy: 0.5), color: tint)
                     zones.notesBadgeRect = nr.insetBy(dx: -3, dy: -3)
                     fx += 19
                 }
 
                 if hasLinks {
                     let lr = CGRect(x: fx, y: fy, width: 15, height: 15)
-                    if let sym = NSImage(systemSymbolName: "link", accessibilityDescription: "Links") {
-                        let tint = isRoot ? NSColor.white.withAlphaComponent(0.9) : NSColor.controlAccentColor
-                        sym.tinted(with: tint).draw(in: lr.insetBy(dx: 1, dy: 1))
-                    }
+                    let tint = isRoot ? NSColor.white.withAlphaComponent(0.9) : NSColor.controlAccentColor
+                    VectorIconDrawer.drawLink(ctx: ctx, in: lr.insetBy(dx: 0.5, dy: 0.5), color: tint)
                     zones.linksBadgeRect = lr.insetBy(dx: -3, dy: -3)
                 }
             }
@@ -999,9 +1004,7 @@ final class MapCanvasRenderer {
         ctx.addPath(path)
         ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.22) : tint.withAlphaComponent(0.14)).cgColor)
         ctx.fillPath()
-        if let sym = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol) {
-            sym.tinted(with: isRoot ? .white : tint).draw(in: CGRect(x: rect.minX + 3, y: rect.minY + 2, width: 11, height: 11))
-        }
+        VectorIconDrawer.drawVectorSFSymbol(symbol, in: CGRect(x: rect.minX + 3, y: rect.minY + 2, width: 11, height: 11), pointSize: 9.5, weight: .semibold, color: isRoot ? .white : tint)
         (label as NSString).draw(at: CGPoint(x: rect.minX + 15.5, y: rect.midY - sz.height / 2), withAttributes: attrs)
         return rect
     }
@@ -1298,15 +1301,60 @@ private extension NSColor {
     }
 }
 
-private extension NSImage {
-    func tinted(with color: NSColor) -> NSImage {
-        let image = self.copy() as! NSImage
-        image.lockFocus()
-        color.set()
-        let rect = NSRect(origin: .zero, size: image.size)
-        rect.fill(using: .sourceAtop)
-        image.unlockFocus()
-        image.isTemplate = false
-        return image
+private extension MapCanvasRenderer {
+    static func drawSummaryBracket(ctx: CGContext, sb: SummaryBracketLayout, colors: ResolvedThemeColors) {
+        let color = sb.colorHex.flatMap { NSColor(hex: $0) } ?? colors.branchColor(at: 0)
+        let r = sb.bracketRect.cgRect
+        let isRight = (sb.side == .right)
+        let xBase = isRight ? r.minX : r.maxX
+        let xTip = isRight ? r.maxX : r.minX
+        let xMid = (xBase + xTip) / 2.0
+        let h = r.height
+        let curve = min(14.0, h * 0.22)
+
+        ctx.saveGState()
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(2.2)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: xBase, y: r.minY))
+        ctx.addQuadCurve(to: CGPoint(x: xMid, y: r.minY + curve), control: CGPoint(x: xMid, y: r.minY))
+        ctx.addLine(to: CGPoint(x: xMid, y: r.midY - curve * 0.7))
+        ctx.addQuadCurve(to: CGPoint(x: xTip, y: r.midY), control: CGPoint(x: xMid, y: r.midY))
+        ctx.addQuadCurve(to: CGPoint(x: xMid, y: r.midY + curve * 0.7), control: CGPoint(x: xMid, y: r.midY))
+        ctx.addLine(to: CGPoint(x: xMid, y: r.maxY - curve))
+        ctx.addQuadCurve(to: CGPoint(x: xBase, y: r.maxY), control: CGPoint(x: xMid, y: r.maxY))
+        ctx.strokePath()
+
+        // Short horizontal connector from brace tip to summary topic
+        let endX = isRight ? xTip + 12.0 : xTip - 12.0
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: xTip, y: r.midY))
+        ctx.addLine(to: CGPoint(x: endX, y: r.midY))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    static func drawCalloutTail(ctx: CGContext, callout: CalloutLayout, colors: ResolvedThemeColors) {
+        let cf = callout.frame.cgRect
+        let anchor = callout.anchor.cgPoint
+        let baseX = max(cf.minX + 14, min(cf.maxX - 14, cf.midX - 8))
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: baseX - 8, y: cf.maxY - 2))
+        p.addLine(to: anchor)
+        p.addLine(to: CGPoint(x: baseX + 8, y: cf.maxY - 2))
+        p.closeSubpath()
+
+        ctx.saveGState()
+        ctx.addPath(p)
+        ctx.setFillColor(colors.nodeFill.cgColor)
+        ctx.fillPath()
+        ctx.addPath(p)
+        ctx.setStrokeColor(colors.nodeBorder.cgColor)
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 }

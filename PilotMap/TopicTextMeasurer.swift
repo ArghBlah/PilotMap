@@ -60,7 +60,8 @@ enum TopicTextMeasurer {
         let taskKey = node.task.map { t in "t:\(t.dueDate != nil ? 1 : 0):\((t.pilotMailTodoTitle ?? "").count)" } ?? ""
         let emailKey = "e:\(node.emails.count):\(node.emails.map(\.subject.count).reduce(0, +))"
         let calKey = "c:\(node.calendarEvents.count):\(node.calendarEvents.map(\.title.count).reduce(0, +))"
-        let metaKey = "\(node.icons.count)|\(taskKey)|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count):\(attKey)|\(folderKey)|\(emailKey)|\(calKey)"
+        let tagsKey = node.tags.joined(separator: ",")
+        let metaKey = "\(node.icons.count)|\(taskKey)|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count):\(attKey)|\(folderKey)|\(emailKey)|\(calKey)|\(tagsKey)"
         let key = "\(depth)|\(styleKey)|\(imgKey)|\(metaKey)|\(node.title)"
         if let cached = cache[key] { return cached }
 
@@ -127,14 +128,24 @@ enum TopicTextMeasurer {
             contentH += (task.dueDate != nil ? 46 : 30) + 6
         }
 
-        // 5. Distinct Calendar event cards (icon left + title + date/time next line)
+        // 5. Distinct Calendar event cards (28pt icon left + title + date/time next line)
         if !node.calendarEvents.isEmpty {
             let maxEventW = node.calendarEvents.map { ev in
                 let tw = (ev.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]).width
-                return min(280, max(205, tw + 46))
-            }.max() ?? 205
+                return min(280, max(215, tw + 56))
+            }.max() ?? 215
             contentW = max(contentW, maxEventW)
             contentH += CGFloat(node.calendarEvents.count) * 52
+        }
+
+        // 5b. Tags row (#tag / @person pills)
+        if !node.tags.isEmpty {
+            let tagFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+            let totalTagW = node.tags.reduce(CGFloat(0)) { acc, tag in
+                acc + ceil((tag as NSString).size(withAttributes: [.font: tagFont]).width) + 16
+            }
+            contentW = max(contentW, min(320, totalTagW))
+            contentH += 22
         }
 
         // 6. Compact footer strip (notes & web/topic links only)

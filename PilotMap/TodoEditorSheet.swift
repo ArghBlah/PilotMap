@@ -21,9 +21,15 @@ struct TodoEditorSheet: View {
     @State private var isLinkedToPilotMail: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Header
-            HStack(spacing: 10) {
+        VStack(spacing: 0) {
+            // Subtle warm amber top accent bar for To-Do visual identity (keeps Dark/Light Mode legible)
+            Rectangle()
+                .fill(Color(hex: "#D4A43C"))
+                .frame(height: 3)
+
+            VStack(alignment: .leading, spacing: 14) {
+                // Header
+                HStack(spacing: 10) {
                 Button {
                     isDone.toggle()
                     progress = isDone ? 100 : (progress == 100 ? 0 : progress)
@@ -142,10 +148,10 @@ struct TodoEditorSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
             }
+            }
+            .padding(20)
         }
-        .padding(20)
         .frame(width: 460)
-        .background(Color(hex: "#FCF7EA"))
         .onAppear {
             guard let node = controller.map.nodes[nodeID] else { return }
             let t = node.task ?? TaskInfo()
