@@ -166,7 +166,7 @@ struct ContentView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 170)
+                .frame(width: 230)
                 .help("Switch between Map, Split, Outline, Icon, and Tag views")
 
                 Button {
@@ -529,11 +529,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.1"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "10"
     }
 
     private var saveDotColor: Color {

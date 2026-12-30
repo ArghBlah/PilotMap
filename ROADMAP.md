@@ -3,7 +3,7 @@
 **Target Platforms:** macOS (now) · iPhone (Phase L5)  
 **Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
 **GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
-**Current Version:** `v1.4.0` (Build `9`) — *Ready for testing*  
+**Current Version:** `v1.4.1` (Build `10`) — *Ready for testing*  
 **Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
 
 > **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
@@ -106,7 +106,7 @@
 - `3.11` Map Templates Library — 8 starter templates (`⇧⌘N` or toolbar **Templates** button)
 - `3.12` Canvas Background Colors, Grids & Images — custom color, Dots / Lines / Graph grid, opacity & embedded background images (Fill / Fit / Tile) in **Themes & Theme Editor**
 
-### ✅ `v1.4.0` — Phase L2: Properties, Formulas, SmartRules, Filtering & Extra Views *(Current)*
+### ✅ `v1.4.0` — Phase L2: Properties, Formulas, SmartRules, Filtering & Extra Views
 - `4.4` **Custom Topic Properties** — key-value fields (`Text`, `Number`, `Currency`, `Percent`, `Date`, `Yes / No`, `Formula`) edited in the new **Data** Inspector tab, displayed right on topic bubbles (with eye toggle to show/hide), preserved on merge, and searchable in Global Search
 - `4.5` **Auto-Calc & Parent Roll-Ups** — `Sum`, `Average`, `Min`, `Max`, and `Count` roll-ups over direct subtopics or all descendants, cascading cleanly across multiple levels with 1-click **Roll-Up** creation
 - `4.6` **Spreadsheet-Style Formulas** — full formula parser supporting arithmetic, comparisons, `IF`, `SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `ROUND`, `ABS`, `FLOOR`, `CEIL`, `SQRT`, `POW`, `CONCAT`, `LEN`, `AND`/`OR`/`NOT`, `[Property]`, `PARENT.[Property]`, `CHILDREN.[Property]`, `DESCENDANTS.[Property]`, built-in fields, Insert menu, and `#DIV/0!` / `#CYCLE!` protection
@@ -114,6 +114,11 @@
 - `5.4` **Icon View & Tag View** — dedicated Kanban-style board views grouped by icons/markers or `#tags`/`@people` with drag-and-drop between columns, quick add, and double-click jump back to the map
 - `5.5` **Power Filtering (Show / Fade / Hide)** — filter popover (`⌥⌘F` or **Filter** toolbar button) with quick presets, text, icons, tags, task status, property conditions, notes, and files/emails; live inline banner to switch between **Show Only**, **Fade Others**, and **Hide Matches**
 - `5.6` **Map Index Sidebar** — toggle **Maps | Index** at the top of the left sidebar (`⌥⌘M`) to browse and search icons, tags, properties (with sums), SmartRules, tasks, notes, files, PilotMail links, and map elements with 1-click jump and quick-filter buttons
+
+### ✅ `v1.4.1` — Dropdown Menu & Toolbar Spacing Fixes *(Current)*
+- Replaced macOS popup dropdowns inside **Properties & Formulas** (`4.4`/`4.5`/`4.6`) and **SmartRules** (`4.7`) with reliable downward popover dropdowns (`DropdownPicker.swift`) that stay open cleanly on click
+- Replaced the **Roll-Up** quick-add and formula **Insert…** menus inside the **Data** Inspector tab with stable downward popovers
+- Widened the top toolbar 5-icon View switcher pill (`170pt` → `230pt`) so all 5 view icons have comfortable, even breathing room on both ends
 
 ---
 

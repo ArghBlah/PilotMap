@@ -1,9 +1,9 @@
 # PilotMap Agent Handoff Guide
 
-*Last updated at the `v1.4.0` pause point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
+*Last updated at the `v1.4.1` pause point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
 
 ## Current Status
-- **Latest release:** `v1.4.0` (Build `9`), tag `v1.4.0` — **ready for user testing**.
+- **Latest release:** `v1.4.1` (Build `10`), tag `v1.4.1` — **ready for user testing**.
 - **Tests:** `34 / 34` unit tests passing in `~0.87s`, zero compiler warnings in PilotMap sources.
 - **Progress:** All 38 V1 features complete + Phase L1 + Phase L2 complete (**60 / 81 selected features done**).
 - **Next up:** **Phase L3** (`5.2` Gantt Chart View, `6.2` Automatic Task Roll-Ups, `6.3` Task Dependencies, `6.4` Critical Path Highlighting, `6.5` Resources / Assignees & Workload, `6.6` Project Cost & Budget Tracking, `6.7` Milestones).
@@ -15,7 +15,7 @@
 - **PilotMap repo:** `/Users/eriksr/Documents/GitHub/PilotMap`
   - Remote: `https://github.com/ArghBlah/PilotMap.git` (private, GitHub user `ArghBlah`, branch `main`).
   - Packaged Release app: `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*.
-  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`.
+  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`.
 - **PilotMail repo (companion email app):** `/Users/eriksr/Documents/PilotMail/PilotMailv2`
   - Uses Xcode 27 JSON project format (`PIlotMail.xcodeproj/project.xcproj`, not `.pbxproj`).
   - Local loopback HTTP bridge: `http://127.0.0.1:48721` (`ENABLE_INCOMING_NETWORK_CONNECTIONS = YES`).
@@ -82,7 +82,7 @@
   - `MapCanvasRenderer.swift` — shared CoreGraphics renderer for live canvas (viewport-culled), PDF, and PNG export; applies SmartRules overrides, draws swim lanes, Venn circles, timeline/fishbone spines, arrowheads, dynamic callout tails, canvas backgrounds/grids/images, custom property mini-tables, and rich inline cards.
   - `VectorIconDrawer.swift` — pure CoreGraphics vector paths (envelope, calendar, folder/tag) and SF Symbol palette outlines (no `lockFocus()` bitmaps).
   - `InspectorView.swift` — Style (incl. Branch Layout Mixed, Tags, Boundaries, Markers, Images), Data (`PropertiesInspectorTab`), Notes (Markdown), Files (linked/embedded, drives, emails, folders), Tasks.
-  - `PropertiesInspectorTab.swift`, `SmartRulesSheet.swift`, `PowerFilterView.swift`, `IconTagBoardView.swift` (Icon View & Tag View boards), `MapIndexSidebarView.swift`.
+  - `PropertiesInspectorTab.swift`, `DropdownPicker.swift` (stable downward popover dropdowns replacing macOS `NSPopUpButton` inside `ScrollView`), `SmartRulesSheet.swift`, `PowerFilterView.swift`, `IconTagBoardView.swift` (Icon View & Tag View boards), `MapIndexSidebarView.swift`.
   - `InlineTopicEditorOverlay.swift` — SwiftUI inline editor (avoids AppKit `NSTextView` constraint crash on `Tab`).
   - `OutlineView.swift` (filter-aware with property indicators), `MiniMapView.swift`, `GlobalSearchSheet.swift`, `ThemeEditorSheet.swift` (includes `CanvasBackgroundEditorSection`), `TemplatePickerSheet.swift`, `DocumentWorkbenchSheet.swift`, `DocumentLinkResolver.swift`, `AttachmentThumbnailCache.swift`, `PilotMailBridgeClient.swift`, `PilotMailSheets.swift` (includes adaptive Dark Mode `TodoEditorSheet`), `AttachFilePromptSheet.swift`.
 - **`PilotMapTests/PilotMapCoreTests.swift`** — 34 XCTest unit tests covering all 11 layouts (zero overlaps + 600-node perf), persistence, backward compatibility, undo/redo, search, SVG, `.docx`/`.xlsx`, PilotMail snapshots, resizable metadata, floating/callout/summary/split/merge/balance/tags, mixed layouts, templates, canvas backgrounds, custom properties, parent roll-ups, formulas & cycle/div-zero errors, SmartRules, and Power Filtering.

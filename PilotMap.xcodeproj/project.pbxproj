@@ -17,6 +17,7 @@
 		21EC478157C85D56086F35F3 /* MapCanvasRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B6921CAD4A944218A4705 /* MapCanvasRenderer.swift */; };
 		253100B60099CF5561BF84F6 /* GlobalSearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41ECBAB0B87661C88DBFBBEF /* GlobalSearchEngine.swift */; };
 		26BE60AF46750F9596F793E9 /* PilotMapCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BDB20237467D8168D91C588 /* PilotMapCoreTests.swift */; };
+		2B472453BD6009DDAAB376F0 /* DropdownPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34AA21617CF4E3B27E1C775D /* DropdownPicker.swift */; };
 		36A7C9AB279A32A8AFE92FA0 /* DocumentLinkResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0FDEAA55C1B5E1F01CD4622 /* DocumentLinkResolver.swift */; };
 		402B9B021F5309838AA67A77 /* TopicTextMeasurer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */; };
 		48571CA30D4EC2192A872534 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDCC0DA1D6F521435D977DB /* InspectorView.swift */; };
@@ -108,6 +109,7 @@
 		1F08C1AD8446995797FBB6DA /* MapThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapThemePalette.swift; sourceTree = "<group>"; };
 		28029343336242E9A1502B39 /* ThemeEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeEditorSheet.swift; sourceTree = "<group>"; };
 		310A9DEFA8FF699F5CEEBF90 /* SmartRulesEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartRulesEngine.swift; sourceTree = "<group>"; };
+		34AA21617CF4E3B27E1C775D /* DropdownPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropdownPicker.swift; sourceTree = "<group>"; };
 		4120CC10A8C652AC16279D89 /* PilotMapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMapApp.swift; sourceTree = "<group>"; };
 		41ECBAB0B87661C88DBFBBEF /* GlobalSearchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchEngine.swift; sourceTree = "<group>"; };
 		4FDCC0DA1D6F521435D977DB /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
@@ -177,6 +179,7 @@
 				99D2891F882CD8EB56769FDA /* ContentView.swift */,
 				A0FDEAA55C1B5E1F01CD4622 /* DocumentLinkResolver.swift */,
 				FC3645EAB3B8F0C4271985C2 /* DocumentWorkbenchSheet.swift */,
+				34AA21617CF4E3B27E1C775D /* DropdownPicker.swift */,
 				F1626372AB645A79CCD52446 /* EmailReaderSheet.swift */,
 				0661726CA002648C77BBA0A5 /* GlobalSearchSheet.swift */,
 				8BD14C59C2C4BD873627878D /* IconTagBoardView.swift */,
@@ -368,6 +371,7 @@
 				8D47B5F8330C1F712BE645BC /* ContentView.swift in Sources */,
 				36A7C9AB279A32A8AFE92FA0 /* DocumentLinkResolver.swift in Sources */,
 				E02C3F0DB4E976A1CE93EC9B /* DocumentWorkbenchSheet.swift in Sources */,
+				2B472453BD6009DDAAB376F0 /* DropdownPicker.swift in Sources */,
 				8B68BADFB72EC441DCEC6C71 /* EmailReaderSheet.swift in Sources */,
 				4D82885FE32A1725DDBF2BF0 /* GlobalSearchSheet.swift in Sources */,
 				AFFBCE023106462C95079598 /* IconTagBoardView.swift in Sources */,

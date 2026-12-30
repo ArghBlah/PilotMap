@@ -228,16 +228,14 @@ private struct SmartRuleEditorPane: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("IF").font(.caption.weight(.bold)).foregroundStyle(.indigo)
-                        Picker("Match Mode", selection: Binding(
-                            get: { rule.matchMode },
-                            set: { var copy = rule; copy.matchMode = $0; onUpdate(copy) }
-                        )) {
-                            ForEach(SmartRuleMatchMode.allCases) { m in
-                                Text(m.displayName).tag(m)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 145)
+                        DropdownPicker(
+                            selection: Binding(
+                                get: { rule.matchMode },
+                                set: { var copy = rule; copy.matchMode = $0; onUpdate(copy) }
+                            ),
+                            options: SmartRuleMatchMode.allCases.map { DropdownOption($0, title: $0.displayName) },
+                            minWidth: 145
+                        )
                         Text("match:").font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button {
@@ -302,22 +300,20 @@ private struct SmartRuleEditorPane: View {
     private func conditionRow(_ cond: SmartRuleCondition) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Picker("Field", selection: Binding(
-                    get: { cond.field },
-                    set: { f in
-                        updateCondition(cond.id) { c in
-                            c.field = f
-                            if f.isBooleanField { c.op = .isTrue }
-                            if f == .taskStatus && c.value.isEmpty { c.value = "overdue" }
+                DropdownPicker(
+                    selection: Binding(
+                        get: { cond.field },
+                        set: { f in
+                            updateCondition(cond.id) { c in
+                                c.field = f
+                                if f.isBooleanField { c.op = .isTrue }
+                                if f == .taskStatus && c.value.isEmpty { c.value = "overdue" }
+                            }
                         }
-                    }
-                )) {
-                    ForEach(SmartRuleConditionField.allCases) { f in
-                        Text(f.displayName).tag(f)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 132)
+                    ),
+                    options: SmartRuleConditionField.allCases.map { DropdownOption($0, title: $0.displayName) },
+                    minWidth: 132
+                )
 
                 if cond.field == .propertyValue {
                     TextField("Property", text: Binding(
@@ -340,39 +336,34 @@ private struct SmartRuleEditorPane: View {
                     }
                 }
 
-                Picker("Op", selection: Binding(
-                    get: { cond.op },
-                    set: { op in updateCondition(cond.id) { $0.op = op } }
-                )) {
-                    ForEach(SmartRuleOperator.allCases) { op in
-                        Text(op.displayName).tag(op)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 118)
+                DropdownPicker(
+                    selection: Binding(
+                        get: { cond.op },
+                        set: { op in updateCondition(cond.id) { $0.op = op } }
+                    ),
+                    options: SmartRuleOperator.allCases.map { DropdownOption($0, title: $0.displayName) },
+                    minWidth: 118
+                )
 
                 if cond.op.requiresValue {
                     if cond.field == .taskStatus {
-                        Picker("Status", selection: Binding(
-                            get: { cond.value.isEmpty ? "overdue" : cond.value },
-                            set: { v in updateCondition(cond.id) { $0.value = v } }
-                        )) {
-                            Text("open").tag("open")
-                            Text("done").tag("done")
-                            Text("overdue").tag("overdue")
-                            Text("none").tag("none")
-                        }
-                        .labelsHidden()
+                        DropdownPicker(
+                            selection: Binding(
+                                get: { cond.value.isEmpty ? "overdue" : cond.value },
+                                set: { v in updateCondition(cond.id) { $0.value = v } }
+                            ),
+                            options: ["open", "done", "overdue", "none"].map { DropdownOption($0, title: $0) },
+                            minWidth: 96
+                        )
                     } else if cond.field == .icon {
-                        Picker("Icon", selection: Binding(
-                            get: { cond.value.isEmpty ? "p1" : cond.value },
-                            set: { v in updateCondition(cond.id) { $0.value = v } }
-                        )) {
-                            ForEach(TopicIconCatalog.all) { item in
-                                Text(item.label).tag(item.id)
-                            }
-                        }
-                        .labelsHidden()
+                        DropdownPicker(
+                            selection: Binding(
+                                get: { cond.value.isEmpty ? "p1" : cond.value },
+                                set: { v in updateCondition(cond.id) { $0.value = v } }
+                            ),
+                            options: TopicIconCatalog.all.map { DropdownOption($0.id, title: $0.label, symbolName: $0.symbolName) },
+                            minWidth: 120
+                        )
                     } else {
                         TextField("Value", text: Binding(
                             get: { cond.value },
@@ -398,30 +389,28 @@ private struct SmartRuleEditorPane: View {
     @ViewBuilder
     private func actionRow(_ action: SmartRuleAction) -> some View {
         HStack(spacing: 8) {
-            Picker("Action", selection: Binding(
-                get: { action.kind },
-                set: { k in
-                    updateAction(action.id) { a in
-                        a.kind = k
-                        switch k {
-                        case .setFillColor: if !a.value.hasPrefix("#") { a.value = "#FEE2E2" }
-                        case .setBorderColor: if !a.value.hasPrefix("#") { a.value = "#DC2626" }
-                        case .setTextColor: if !a.value.hasPrefix("#") { a.value = "#1F2937" }
-                        case .setShape: a.value = TopicShape.roundedRect.rawValue
-                        case .setBold: a.value = "true"
-                        case .addIcon: a.value = "star"
-                        case .addTag: a.value = "#flagged"
-                        case .setProperty: a.propertyName = a.propertyName ?? "Status"
+            DropdownPicker(
+                selection: Binding(
+                    get: { action.kind },
+                    set: { k in
+                        updateAction(action.id) { a in
+                            a.kind = k
+                            switch k {
+                            case .setFillColor: if !a.value.hasPrefix("#") { a.value = "#FEE2E2" }
+                            case .setBorderColor: if !a.value.hasPrefix("#") { a.value = "#DC2626" }
+                            case .setTextColor: if !a.value.hasPrefix("#") { a.value = "#1F2937" }
+                            case .setShape: a.value = TopicShape.roundedRect.rawValue
+                            case .setBold: a.value = "true"
+                            case .addIcon: a.value = "star"
+                            case .addTag: a.value = "#flagged"
+                            case .setProperty: a.propertyName = a.propertyName ?? "Status"
+                            }
                         }
                     }
-                }
-            )) {
-                ForEach(SmartRuleActionKind.allCases) { k in
-                    Text(k.displayName).tag(k)
-                }
-            }
-            .labelsHidden()
-            .frame(width: 150)
+                ),
+                options: SmartRuleActionKind.allCases.map { DropdownOption($0, title: $0.displayName) },
+                minWidth: 150
+            )
 
             switch action.kind {
             case .setFillColor, .setBorderColor, .setTextColor:
@@ -435,15 +424,14 @@ private struct SmartRuleEditorPane: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             case .setShape:
-                Picker("Shape", selection: Binding(
-                    get: { TopicShape(rawValue: action.value) ?? .roundedRect },
-                    set: { s in updateAction(action.id) { $0.value = s.rawValue } }
-                )) {
-                    ForEach(TopicShape.allCases) { s in
-                        Text(s.displayName).tag(s)
-                    }
-                }
-                .labelsHidden()
+                DropdownPicker(
+                    selection: Binding(
+                        get: { TopicShape(rawValue: action.value) ?? .roundedRect },
+                        set: { s in updateAction(action.id) { $0.value = s.rawValue } }
+                    ),
+                    options: TopicShape.allCases.map { DropdownOption($0, title: $0.displayName) },
+                    minWidth: 110
+                )
                 Spacer()
             case .setBold:
                 Toggle("Bold", isOn: Binding(
@@ -452,15 +440,14 @@ private struct SmartRuleEditorPane: View {
                 ))
                 Spacer()
             case .addIcon:
-                Picker("Icon", selection: Binding(
-                    get: { TopicIconCatalog.item(for: action.value) != nil ? action.value : "star" },
-                    set: { v in updateAction(action.id) { $0.value = v } }
-                )) {
-                    ForEach(TopicIconCatalog.all) { item in
-                        Label(item.label, systemImage: item.symbolName).tag(item.id)
-                    }
-                }
-                .labelsHidden()
+                DropdownPicker(
+                    selection: Binding(
+                        get: { TopicIconCatalog.item(for: action.value) != nil ? action.value : "star" },
+                        set: { v in updateAction(action.id) { $0.value = v } }
+                    ),
+                    options: TopicIconCatalog.all.map { DropdownOption($0.id, title: $0.label, symbolName: $0.symbolName) },
+                    minWidth: 130
+                )
                 Spacer()
             case .addTag:
                 TextField("#tag or @person", text: Binding(

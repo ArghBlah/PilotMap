@@ -7,6 +7,8 @@ struct PropertiesInspectorTab: View {
 
     @State private var newPropName: String = ""
     @State private var newPropType: PropertyValueType = .number
+    @State private var showRollupQuickMenu: Bool = false
+    @State private var activeFormulaInsertPropID: UUID?
 
     private var allMapPropNames: [String] {
         controller.map.allPropertyNames()
@@ -76,14 +78,11 @@ struct PropertiesInspectorTab: View {
                             .textFieldStyle(.roundedBorder)
                             .controlSize(.small)
                             .onSubmit(addNewProperty)
-                        Picker("Type", selection: $newPropType) {
-                            ForEach(PropertyValueType.allCases) { t in
-                                Text(t.displayName).tag(t)
-                            }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .frame(width: 92)
+                        DropdownPicker(
+                            selection: $newPropType,
+                            options: PropertyValueType.allCases.map { DropdownOption($0, title: $0.displayName) },
+                            minWidth: 96
+                        )
                     }
 
                     HStack(spacing: 6) {
@@ -95,28 +94,47 @@ struct PropertiesInspectorTab: View {
                         .controlSize(.small)
 
                         if !node.childIDs.isEmpty && !descendantNumericKeys.isEmpty {
-                            Menu {
-                                ForEach(descendantNumericKeys, id: \.self) { key in
-                                    Menu(key) {
-                                        ForEach([PropertyRollupOp.sum, .average, .min, .max, .count], id: \.self) { op in
-                                            Button(op.displayName) {
-                                                let inferredType = inferPropertyType(forKey: key)
-                                                controller.addRollupProperty(
-                                                    name: key,
-                                                    op: op,
-                                                    scope: .directChildren,
-                                                    type: op == .count ? .number : inferredType,
-                                                    to: node.id
-                                                )
+                            DropdownActionPopover(
+                                title: "Roll-Up",
+                                systemImage: "sum",
+                                isPresented: $showRollupQuickMenu
+                            ) {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        ForEach(descendantNumericKeys, id: \.self) { key in
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(key)
+                                                    .font(.system(size: 10.5, weight: .semibold))
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 8)
+                                                ForEach([PropertyRollupOp.sum, .average, .min, .max, .count], id: \.self) { op in
+                                                    Button {
+                                                        let inferredType = inferPropertyType(forKey: key)
+                                                        controller.addRollupProperty(
+                                                            name: key,
+                                                            op: op,
+                                                            scope: .directChildren,
+                                                            type: op == .count ? .number : inferredType,
+                                                            to: node.id
+                                                        )
+                                                        showRollupQuickMenu = false
+                                                    } label: {
+                                                        Text(op.displayName)
+                                                            .font(.system(size: 12))
+                                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                                            .padding(.horizontal, 8)
+                                                            .padding(.vertical, 4)
+                                                            .contentShape(Rectangle())
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                }
                                             }
                                         }
                                     }
+                                    .padding(8)
                                 }
-                            } label: {
-                                Label("Roll-Up", systemImage: "sum")
-                                    .font(.caption)
+                                .frame(minWidth: 168, maxHeight: 300)
                             }
-                            .controlSize(.small)
                         }
                     }
                 }
@@ -270,29 +288,27 @@ struct PropertiesInspectorTab: View {
 
             // Type picker row
             HStack(spacing: 6) {
-                Picker("Type", selection: Binding(
-                    get: { prop.type },
-                    set: { next in
-                        var copy = prop
-                        copy.type = next
-                        if next == .currency && (copy.currencySymbol?.isEmpty ?? true) {
-                            copy.currencySymbol = "$"
+                DropdownPicker(
+                    selection: Binding(
+                        get: { prop.type },
+                        set: { next in
+                            var copy = prop
+                            copy.type = next
+                            if next == .currency && (copy.currencySymbol?.isEmpty ?? true) {
+                                copy.currencySymbol = "$"
+                            }
+                            if next == .formula && copy.formula == nil && !copy.value.isEmpty {
+                                copy.formula = copy.value.hasPrefix("=") ? copy.value : "=\(copy.value)"
+                            }
+                            if !next.supportsRollup {
+                                copy.rollupOp = .none
+                            }
+                            controller.updateProperty(copy, on: node.id, actionName: "Change Property Type")
                         }
-                        if next == .formula && copy.formula == nil && !copy.value.isEmpty {
-                            copy.formula = copy.value.hasPrefix("=") ? copy.value : "=\(copy.value)"
-                        }
-                        if !next.supportsRollup {
-                            copy.rollupOp = .none
-                        }
-                        controller.updateProperty(copy, on: node.id, actionName: "Change Property Type")
-                    }
-                )) {
-                    ForEach(PropertyValueType.allCases) { t in
-                        Text(t.displayName).tag(t)
-                    }
-                }
-                .labelsHidden()
-                .controlSize(.small)
+                    ),
+                    options: PropertyValueType.allCases.map { DropdownOption($0, title: $0.displayName) },
+                    fullWidth: true
+                )
 
                 if prop.type == .currency {
                     TextField("$", text: Binding(
@@ -326,32 +342,46 @@ struct PropertiesInspectorTab: View {
                     .controlSize(.small)
 
                     HStack(spacing: 6) {
-                        Menu("Insert…") {
-                            Section("Functions") {
-                                formulaInsertButton("SUM(CHILDREN.[Cost])", prop: prop)
-                                formulaInsertButton("AVG(CHILDREN.[Score])", prop: prop)
-                                formulaInsertButton("MIN(CHILDREN.[Cost])", prop: prop)
-                                formulaInsertButton("MAX(CHILDREN.[Cost])", prop: prop)
-                                formulaInsertButton("COUNT(CHILDREN)", prop: prop)
-                                formulaInsertButton("IF([Progress] >= 100, \"Done\", \"Open\")", prop: prop)
-                                formulaInsertButton("ROUND([Value], 2)", prop: prop)
-                            }
-                            Section("Built-Ins") {
-                                formulaAppendButton("[Progress]", prop: prop)
-                                formulaAppendButton("[ChildrenCount]", prop: prop)
-                                formulaAppendButton("[DescendantsCount]", prop: prop)
-                                formulaAppendButton("[Priority]", prop: prop)
-                            }
-                            if !allMapPropNames.isEmpty {
-                                Section("Map Properties") {
-                                    ForEach(allMapPropNames, id: \.self) { key in
-                                        formulaAppendButton("[\(key)]", prop: prop)
+                        DropdownActionPopover(
+                            title: "Insert…",
+                            isPresented: Binding(
+                                get: { activeFormulaInsertPropID == prop.id },
+                                set: { show in
+                                    activeFormulaInsertPropID = show ? prop.id : nil
+                                }
+                            )
+                        ) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    formulaMenuSection("Functions") {
+                                        formulaInsertButton("SUM(CHILDREN.[Cost])", prop: prop)
+                                        formulaInsertButton("AVG(CHILDREN.[Score])", prop: prop)
+                                        formulaInsertButton("MIN(CHILDREN.[Cost])", prop: prop)
+                                        formulaInsertButton("MAX(CHILDREN.[Cost])", prop: prop)
+                                        formulaInsertButton("COUNT(CHILDREN)", prop: prop)
+                                        formulaInsertButton("IF([Progress] >= 100, \"Done\", \"Open\")", prop: prop)
+                                        formulaInsertButton("ROUND([Value], 2)", prop: prop)
+                                    }
+                                    Divider()
+                                    formulaMenuSection("Built-Ins") {
+                                        formulaAppendButton("[Progress]", prop: prop)
+                                        formulaAppendButton("[ChildrenCount]", prop: prop)
+                                        formulaAppendButton("[DescendantsCount]", prop: prop)
+                                        formulaAppendButton("[Priority]", prop: prop)
+                                    }
+                                    if !allMapPropNames.isEmpty {
+                                        Divider()
+                                        formulaMenuSection("Map Properties") {
+                                            ForEach(allMapPropNames, id: \.self) { key in
+                                                formulaAppendButton("[\(key)]", prop: prop)
+                                            }
+                                        }
                                     }
                                 }
+                                .padding(8)
                             }
+                            .frame(minWidth: 260, maxHeight: 340)
                         }
-                        .controlSize(.small)
-                        .fixedSize()
 
                         Spacer()
 
@@ -438,39 +468,35 @@ struct PropertiesInspectorTab: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Text("Roll-Up").font(.caption2).foregroundStyle(.secondary)
-                        Picker("Roll-Up", selection: Binding(
-                            get: { prop.rollupOp },
-                            set: { op in
-                                var copy = prop
-                                copy.rollupOp = op
-                                controller.updateProperty(copy, on: node.id, actionName: "Change Roll-Up")
-                            }
-                        )) {
-                            ForEach(PropertyRollupOp.allCases) { op in
-                                Text(op.displayName).tag(op)
-                            }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
+                        DropdownPicker(
+                            selection: Binding(
+                                get: { prop.rollupOp },
+                                set: { op in
+                                    var copy = prop
+                                    copy.rollupOp = op
+                                    controller.updateProperty(copy, on: node.id, actionName: "Change Roll-Up")
+                                }
+                            ),
+                            options: PropertyRollupOp.allCases.map { DropdownOption($0, title: $0.displayName) },
+                            fullWidth: true
+                        )
                     }
 
                     if prop.rollupOp != .none {
                         HStack(spacing: 6) {
                             Text("Scope").font(.caption2).foregroundStyle(.secondary)
-                            Picker("Scope", selection: Binding(
-                                get: { prop.rollupScope },
-                                set: { sc in
-                                    var copy = prop
-                                    copy.rollupScope = sc
-                                    controller.updateProperty(copy, on: node.id, actionName: "Change Roll-Up Scope")
-                                }
-                            )) {
-                                ForEach(PropertyRollupScope.allCases) { sc in
-                                    Text(sc.displayName).tag(sc)
-                                }
-                            }
-                            .labelsHidden()
-                            .controlSize(.small)
+                            DropdownPicker(
+                                selection: Binding(
+                                    get: { prop.rollupScope },
+                                    set: { sc in
+                                        var copy = prop
+                                        copy.rollupScope = sc
+                                        controller.updateProperty(copy, on: node.id, actionName: "Change Roll-Up Scope")
+                                    }
+                                ),
+                                options: PropertyRollupScope.allCases.map { DropdownOption($0, title: $0.displayName) },
+                                fullWidth: true
+                            )
                         }
                     }
                 }
@@ -484,24 +510,53 @@ struct PropertiesInspectorTab: View {
         )
     }
 
+    private func formulaMenuSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.bottom, 2)
+            content()
+        }
+    }
+
     private func formulaInsertButton(_ snippet: String, prop: TopicProperty) -> some View {
-        Button(snippet) {
+        Button {
             var copy = prop
             copy.formula = "=\(snippet)"
             copy.value = "=\(snippet)"
             controller.updateProperty(copy, on: node.id, actionName: "Insert Formula")
+            activeFormulaInsertPropID = nil
+        } label: {
+            Text(snippet)
+                .font(.system(size: 11.5, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func formulaAppendButton(_ token: String, prop: TopicProperty) -> some View {
-        Button(token) {
+        Button {
             var copy = prop
             let existing = (copy.formula ?? copy.value).trimmingCharacters(in: .whitespaces)
             let updated = existing.isEmpty ? "=\(token)" : "\(existing) \(token)"
             copy.formula = updated
             copy.value = updated
             controller.updateProperty(copy, on: node.id, actionName: "Insert Reference")
+            activeFormulaInsertPropID = nil
+        } label: {
+            Text(token)
+                .font(.system(size: 11.5, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func addNewProperty() {
