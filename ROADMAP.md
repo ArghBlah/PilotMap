@@ -1,0 +1,156 @@
+# PilotMap Development Roadmap
+
+**Target Platforms:** macOS (now) · iPhone (Phase L5)  
+**Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
+**GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
+**Current Version:** `v1.3.0` (Build `8`) — *Tested & approved*  
+**Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
+
+> **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
+> **Completed:** **53 / 81** (all 38 V1 features + all 15 Phase L1 features).  
+> **Remaining:** **28** features across Phases L2–L5.
+
+---
+
+## Completed Releases
+
+### ✅ Milestone 1 — Core Canvas, Layouts & Folder Storage *(v0.2.0)*
+- `1.1` Central Topic, Main Topics & Unlimited Subtopics
+- `1.2` Fast Keyboard Entry (`Tab`, `Return`, Arrow keys, `Space`/`F2`/double-click edit, `Delete`, `Escape`)
+- `1.3` Drag-and-Drop Reorganizing & Reparenting (with cycle prevention)
+- `1.5` Collapse & Expand Branches (with hidden-count badge)
+- `1.7` Multi-Select & Bulk Actions (marquee drag box, `⌘`/`⇧`-click, duplicate, copy/paste subtrees)
+- `1.8` Full Undo / Redo & Debounced Auto-Save (+ save on quit/resign)
+- `1.9` Smooth Pan, Zoom, Fit-to-Screen & Interactive Mini-Map Navigator (plus L+R mouse button chord pan & two-finger trackpad pan)
+- `2.1` Radial / Balanced Mind Map
+- `2.2` Right-Only & Left-Only Logic Tree
+- `2.3` Organization Chart (Top-Down & Bottom-Up)
+- `5.1` Live-Synced Outline View (Map / Split / Outline modes)
+- `7.1` Mind Map Folder Bundles (`.pilotmap` macOS package with `map.json`, `meta.json`, `files/`, `emails/`, `assets/`)
+- *Follow-up fixes:* Resolved `Tab` inline-editor crash via SwiftUI `InlineTopicEditorOverlay`; added Left+Right mouse button chord panning.
+
+### ✅ Milestone 2 — Visual Polish, Notes, Links, Tasks, Search & Export *(v0.2.0)*
+- *User tweak:* Mousewheel scroll up/down zooms in/out toward/away from the mouse pointer (trackpad two-finger scroll pans).
+- `3.1` Topic Shapes (`Rounded`, `Pill`, `Rectangle`, `Diamond`, `Underline`), Colors, Borders & Fonts
+- `3.2` Branch Line Styles (`Curved`, `Tapered`, `Straight`, `Elbow`, Dashed, custom colors)
+- `3.3` Boundaries (Rounded Box, Cloud, Dashed Box with labels)
+- `3.5` Relationship Arrows (cross-links with labels, colors, dashed toggle, arrowheads)
+- `3.7` Icons, Markers & Priority Badges (P1–P5, flags, status symbols)
+- `3.9` Embedded Images & Thumbnails on Topics (file picker, paste, drag-and-drop into `assets/`)
+- `3.10` Map Themes & Custom Theme Editor (6 presets + save custom themes)
+- `3.13` Format Painter (copy & stamp topic styling)
+- `4.1` Rich Topic Notes (Markdown editor with formatting toolbar & live preview)
+- `4.3` Web Hyperlinks & Cross-Map / Topic Links (`pilotmap://`)
+- `5.7` Global Search Across All Maps (`⌘⇧F` / `⌘F`, jumps straight to map & topic)
+- `6.1` Basic Task Fields on Topics (done checkbox, progress %, priority, start & due dates)
+- `9.1` Export to PDF & High-Res PNG / SVG
+
+### ✅ Milestone 3 — Documents, Drives, Previews & Editing *(v0.3.0)*
+- *User additions:* Unobtrusive bottom-right version badge; MindManager-style **3-handle draggable Relationship Arrows** (start, midpoint, tip); versioned private GitHub repo.
+- `7.1` Linked vs. Embedded file chooser inside each `.pilotmap` package (`files/`)
+- `7.2` Local Mac, USB Drive & SMB/NFS Network Links (smart macOS bookmarks + offline badges + Reconnect Share)
+- `7.3` One-Click Open in Host App (Excel, Word, PDF, Numbers, etc.)
+- `7.4` One-Click Reveal Folder in Finder
+- `7.5` Built-in Quick Look Previews inside the app (`QLPreviewView`)
+- `7.6` Inline Editing for Simple Files (`.txt`, `.md`, `.rtf`, `.csv` grid editor) with conflict detection
+- `7.7` Word (`.docx`) & Excel (`.xlsx`) Safe Surgical In-App Editing (XML-preserving edits + automatic safety backups in `backups/`)
+- `7.9` Drag-and-Drop Files from Finder onto topics (Link / Embed / Thumbnail prompt)
+
+### ✅ Milestone 4 — PilotMail Two-Way Integration *(v0.4.0)*
+- *User tweaks:* Embedded files/images show a thumbnail with **no paperclip**; linked files/images show a thumbnail with a **paperclip badge** (blue online, orange offline); clicking a thumbnail or banner image selects it without auto-opening Quick Look, and **Spacebar** toggles Quick Look (`QLPreviewPanel`).
+- `8.1` Embed Emails on Topics (with offline snapshot stored in `emails/`)
+- `8.2` Read Embedded Emails Inside PilotMap (sandboxed reader with JS disabled, multi-message browser & attachment chips)
+- `8.3` Click to Open Email in PilotMail (local loopback bridge on `127.0.0.1:48721`, resilient to moved IMAP emails via `Message-ID`)
+- `8.4` Link PilotMail Folders / Labels (with in-app folder browser to add emails as subtopics)
+- `8.5` Two-Way To-Do Sync with PilotMail (live sync + clickable PilotMap back-link chips in PilotMail)
+- `8.6` Two-Way Calendar Event Links with PilotMail (Google & Apple Calendar; single date vs. whole repeating series)
+
+### ✅ Milestone 5 — V1 Hardening & Packaging *(v1.0.0)*
+- Large-map viewport culling + `DocumentAvailabilityCache` (600-node stress test passes across all layouts)
+- Automatic USB / SMB / NFS drive mount & unmount detection + manual **Refresh Drives** button in the Inspector
+- Cold-start deep link queuing, deduplication, and app activation (`pilotmap://` links from PilotMail)
+- Moved-email lookup fallback inside PilotMail (`Message-ID` / Gmail `rfc822msgid:` search) + clickable PilotMap back-link chips on PilotMail Calendar events
+- Outline View polish: clickable task completion circles, strikethrough done items, and subtle notes/file/email/folder/calendar indicators
+
+### ✅ `v1.1.0` — Resizable Thumbnails, Safe Item Deletion & Rich Interactive Cards
+- Proportional bottom-right corner resize handle on **embedded files**, **linked files**, **banner images**, and **mail folder icons** (`320×320@2x` aspect-preserving thumbnail cache)
+- Safe **item-only deletion**: pressing Delete on a selected image, file, email, folder, to-do, or calendar item removes only that item — never the enclosing topic bubble, subtopics, flags, or colors
+- Unified **1-click select** / **double-click or Spacebar open** across images, files, emails, folders, to-dos, and calendar items
+- Larger **28×24pt envelope icons** on embedded email cards
+- **Mail folders** displayed as resizable folder/tag icon + folder name label
+- **Cream To-Do cards** (checkbox + headline + deadline left-aligned) with two-way PilotMail completion sync and full in-app **To-Do Editor**
+- **Distinct Calendar cards** (calendar icon left + title + date/time next line, left-aligned)
+
+### ✅ `v1.2.0` — Vector Icon Engine, Dark Mode Fix & Phase L1a
+- Fixed Dark Mode legibility in the **To-Do Editor** (adaptive macOS window background with warm amber top accent bar)
+- Fixed **Inspector** segmented picker vertical label wrapping (`.labelsHidden()`)
+- Pure CoreGraphics **vector icon engine** (`VectorIconDrawer.swift`) — razor-sharp at any zoom level & PDF export
+- Enlarged **Calendar card icon** to `28×28pt` matching the `28×24pt` Mail envelope icon
+- `1.4` Floating Topics (double-click empty canvas or menu; drag freely)
+- `1.6` Focus on Branch / Drill Down (`⌘⇧D` + clickable breadcrumb bar)
+- `1.10` Split & Merge Topics (preserves tags, icons, notes, files, emails, links, and children)
+- `1.11` Balance Map (toolbar button + menu; evens left/right branch weight)
+- `3.4` Callouts (speech-bubble annotations with pointer tails)
+- `3.6` Summary Brackets (curly braces enclosing sibling topics)
+- `3.8` Tags & Tag Accelerators (`#tag` / `@person` parsed directly from titles + Inspector tag editor + search)
+
+### ✅ `v1.3.0` — Movable Callouts, Summary Deletion Fix & Phase L1b *(Current — Tested & Approved)*
+- `3.4` **Movable Callouts:** Drag any callout anywhere around its host bubble (tail automatically attaches to the closest edge); right-click → **Reset Callout Position** restores default spot
+- `3.6` **Summary Bracket Deletion Fix:** Fixed `topLevelIDs(from:)` to walk floating roots and summary topics; single-click bracket or topic and press **Delete**, or right-click → **Delete Summary Bracket**
+- `2.4` Timeline (Horizontal & Vertical) — recursive arbitrary-depth layout with central arrow spine
+- `2.5` Flowchart — top-down directional diagram with arrowheads
+- `2.6` Swim Lanes — horizontal process rows with auto-sized headers and step-to-step arrows
+- `2.10` Fishbone (Ishikawa) — diagonal cause-and-effect ribs with stacked cause subtrees
+- `2.11` Venn / Onion — overlapping visual circles with strictly disjoint inner label blocks
+- `2.13` Mixed Layouts Within One Map — per-branch **Branch Layout (Mixed)** picker in the Inspector
+- `3.11` Map Templates Library — 8 starter templates (`⇧⌘N` or toolbar **Templates** button)
+- `3.12` Canvas Background Colors, Grids & Images — custom color, Dots / Lines / Graph grid, opacity & embedded background images (Fill / Fit / Tile) in **Themes & Theme Editor**
+
+---
+
+## Remaining Post-V1 Roadmap (28 Features)
+
+### ⏭️ Phase L2 — Properties, Formulas, Automation & Extra Views *(Next Up)*
+- `4.4` Custom Topic Properties (Key-Value Fields)
+- `4.5` Auto-Calc & Parent Roll-Ups
+- `4.6` Spreadsheet-Style Formulas
+- `4.7` SmartRules (Conditional Automation)
+- `5.4` Icon View & Tag View
+- `5.5` Power Filtering (Show / Fade / Hide)
+- `5.6` Map Index Sidebar
+
+### Phase L3 — Advanced Project Planning & Gantt
+- `5.2` Gantt Chart View
+- `6.2` Automatic Task Roll-Ups
+- `6.3` Task Dependencies (Predecessor / Successor)
+- `6.4` Critical Path Highlighting
+- `6.5` Resources / Assignees & Workload Tracking
+- `6.6` Project Cost & Budget Tracking
+- `6.7` Milestones
+
+### Phase L4 — Extended Capture, Previews & Exports
+- `7.8` Cached Offline Preview Snapshots for Linked Network/USB Files
+- `8.7` "Send to Mind Map" Action Inside PilotMail
+- `8.8` Global Quick Capture / Menu Bar Clipper
+- `9.2` Export to Markdown, Plain Text & OPML Outline
+- `9.3` Export to Microsoft Word (`.docx`) & PowerPoint (`.pptx`)
+- `9.5` Interactive HTML5 Map Export
+- `9.8` Private / Sanitized Share Export
+
+### Phase L5 — Dropbox Sync & iPhone Companion App
+- `10.1` Dropbox Sync for Map Folders & Embedded Files (matching PilotMail's sync)
+- `10.2` iPhone App — View & Navigate Maps (Canvas + Outline)
+- `10.3` iPhone App — Edit Topics, Notes & Check Off To-Dos
+- `10.4` iPhone App — View Embedded Emails & Embedded Files
+- `10.5` iPhone App — Deep-Link to PilotPhone
+- `10.6` iPhone Share Sheet Capture
+- `10.7` Conflict Safety & Automatic Snapshot Backups
+
+---
+
+## Skipped Features (13)
+- **Layouts:** `2.7` Concept Maps · `2.8` Kanban / Board Layout · `2.9` Matrices & Funnels · `2.12` Whiteboard / Sticky-Note Mode
+- **Topic Metadata:** `4.2` Comments & Created/Modified Timestamps
+- **Views:** `5.3` Schedule / Calendar View · `5.8` Presentation / Walkthrough Mode
+- **Import/Export:** `9.4` Excel / CSV Data Mapper · `9.6` `.mmap` / `.xmind` Import/Export · `9.7` Multi-Page Poster / Tiled Printing
+- **Enterprise / Team:** `11.1` Real-Time Co-Editing · `11.2` MS Teams / SharePoint / Jira / Outlook Connectors · `11.3` Public Web Publishing with Team Permissions

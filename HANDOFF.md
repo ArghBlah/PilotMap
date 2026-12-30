@@ -1,0 +1,101 @@
+# PilotMap Agent Handoff Guide
+
+*Last updated at the `v1.3.0` pause point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
+
+## Current Status
+- **Latest release:** `v1.3.0` (Build `8`), commit `b020820`, tag `v1.3.0` — **tested and approved by the user**.
+- **Tests:** `29 / 29` unit tests passing in `~0.86s`, zero compiler warnings in PilotMap sources.
+- **Progress:** All 38 V1 features complete + all 15 Phase L1 features complete (**53 / 81 selected features done**).
+- **Next up:** **Phase L2** (`4.4` Custom Topic Properties, `4.5` Auto-Calc & Parent Roll-Ups, `4.6` Spreadsheet-Style Formulas, `4.7` SmartRules, `5.4` Icon View & Tag View, `5.5` Power Filtering, `5.6` Map Index Sidebar).
+- **PilotMail status:** Last modified in `v1.0.0`. **No PilotMail changes or rebuild needed** unless a new task explicitly modifies the bridge or adds PilotMail UI (e.g., Phase L4 `8.7` "Send to Mind Map").
+
+---
+
+## Repositories & Key Locations
+- **PilotMap repo:** `/Users/eriksr/Documents/GitHub/PilotMap`
+  - Remote: `https://github.com/ArghBlah/PilotMap.git` (private, GitHub user `ArghBlah`, branch `main`).
+  - Packaged Release app: `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*.
+  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`.
+- **PilotMail repo (companion email app):** `/Users/eriksr/Documents/PilotMail/PilotMailv2`
+  - Uses Xcode 27 JSON project format (`PIlotMail.xcodeproj/project.xcproj`, not `.pbxproj`).
+  - Local loopback HTTP bridge: `http://127.0.0.1:48721` (`ENABLE_INCOMING_NETWORK_CONNECTIONS = YES`).
+  - **PilotMail files touched during PilotMap `v0.4.0`/`v1.0.0` (uncommitted in `PilotMailv2`):**
+    `PIlotMail/PilotMapBridge.swift` (new), `PIlotMail.xcodeproj/project.xcproj`, `PIlotMail/PilotMailApp.swift`, `PIlotMail/ContentView.swift`, `PIlotMail/AppModel.swift`, `PIlotMail/AppModel+Actions.swift`, `PIlotMail/TodoViews.swift`, `PIlotMail/CasecadeView.swift`.
+  - **Important:** `PilotMailv2` also has unrelated pre-existing uncommitted user edits. **Never revert, discard, or commit those.**
+
+---
+
+## Environment & Build Workflow
+- **Machine:** macOS 27.2.1 (26B131), Xcode 27.3 (27C47), Swift 6.4.4, `arm64`, `/opt/homebrew/bin/xcodegen`.
+- **Sandbox note:** Commands touching `/Users/eriksr/Documents/GitHub/PilotMap` (git, xcodegen, ditto, codesign) and `xcodebuild` (macro plugin server) require `BypassSandbox: true`.
+- **Version bumping:** Always update **both**:
+  1. `project.yml` (`CFBundleShortVersionString` and `CFBundleVersion`)
+  2. `PilotMap/ContentView.swift` (fallback `appVersion` / `appBuild` strings)
+- **Important `xcodegen` rule:** Keep all version, UTI, and URL scheme (`pilotmap://`) keys inside `project.yml`'s `info.properties` because `xcodegen generate` regenerates `PilotMap/Info.plist`.
+- **Generate project (run whenever files or versions change):**
+  ```bash
+  cd /Users/eriksr/Documents/GitHub/PilotMap && /opt/homebrew/bin/xcodegen generate
+  ```
+- **Run Debug unit tests:**
+  ```bash
+  xcodebuild -project /Users/eriksr/Documents/GitHub/PilotMap/PilotMap.xcodeproj \
+    -scheme PilotMap -configuration Debug \
+    -derivedDataPath /tmp/PilotMapDerivedData \
+    CODE_SIGN_IDENTITY="-" CODE_SIGN_REQUIRED=NO CODE_SIGN_ALLOWED=NO test
+  ```
+- **Build Release, package & verify `Builds/PilotMap.app`:**
+  ```bash
+  xcodebuild -project /Users/eriksr/Documents/GitHub/PilotMap/PilotMap.xcodeproj \
+    -scheme PilotMap -configuration Release \
+    -derivedDataPath /tmp/PilotMapReleaseDerivedData \
+    CODE_SIGN_IDENTITY="-" CODE_SIGN_REQUIRED=NO CODE_SIGN_ALLOWED=NO build
+  rm -rf /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
+  ditto /tmp/PilotMapReleaseDerivedData/Build/Products/Release/PilotMap.app \
+        /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
+  codesign --force --deep --sign - /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
+  codesign --verify --deep --strict /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
+  defaults read /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app/Contents/Info CFBundleShortVersionString
+  defaults read /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app/Contents/Info CFBundleVersion
+  ```
+- **Release commit/tag/push:** Update `ROADMAP.md` and `HANDOFF.md`, commit all changes in `/Users/eriksr/Documents/GitHub/PilotMap`, create tag `vX.Y.Z`, and run `git push origin main vX.Y.Z`.
+
+---
+
+## Architecture Overview
+- **`PilotMapCore/`** (platform-agnostic Swift framework, macOS & future iOS):
+  - `MapModels.swift` — core models (`MindMapData`, `TopicNode`, `TopicStyle`, `TaskInfo`, `TopicAttachment`, `EmbeddedEmailRef`, `LinkedMailFolderRef`, `LinkedCalendarEventRef`, `MapLayoutKind` [11 layouts], `CanvasBackground`, `MapBoundary`, `MapSummary`, `MapRelationship`, `MapTheme`). All new fields must remain backward-compatible optional/defaulted in `CodingKeys`/`init(from:)`.
+  - `TreeOperations.swift` — pure mutating operations (add/delete/reparent/collapse, `topLevelIDs(from:)` covering root + floating + summary topics + fallback, callout move/reset, summary add/remove, split/merge/balance, tags w/ `#`/`@` extractor, mixed `subLayout`, canvas background).
+  - `LayoutEngine.swift` — recursive arbitrary-depth layout engine for all 11 layouts (`radial`, `logicRight`, `logicLeft`, `orgChartDown`, `orgChartUp`, `timelineHorizontal`, `timelineVertical`, `flowchart`, `swimlane`, `fishbone`, `venn`), mixed `subLayout` pass, floating topics, movable callouts (host-bubble perimeter anchor), summary brackets, boundaries, 3-handle relationship curves, and keyboard navigation.
+  - `MapTemplateLibrary.swift` — 8 starter map templates.
+  - `MapPackageStore.swift` — `.pilotmap` package bundle I/O (`map.json`, `meta.json`, `files/`, `emails/`, `assets/`, `backups/`).
+  - `GlobalSearchEngine.swift` — searches titles, notes, tags, files, emails, mail folders, and calendar events across all library maps.
+  - `SVGExporter.swift`, `CSVCodec.swift`, `OfficeDocumentCodec.swift` (surgical `.docx`/`.xlsx` editing), `UndoHistory.swift`.
+- **`PilotMap/`** (macOS SwiftUI + AppKit shell):
+  - `PilotMapApp.swift` — app entry, `PilotMapAppDelegate` (cold-start `pilotmap://` deep link queue/dedup), menus (`⇧⌘N` Templates, `⌘⇧D` Focus, etc.).
+  - `ContentView.swift` — `NavigationSplitView`, toolbar, Focus breadcrumb bar, Inspector toggle, status bar with bottom-right version badge, sheets.
+  - `LibraryManager.swift` — manages `~/Documents/PilotMaps` library, `createMapFromTemplate`, deep link routing.
+  - `MapDocumentController.swift` — `@Observable` document state, undo/redo, debounced auto-save, PilotMail sync/back-links, canvas/drag/resize actions, background image picker, PDF/PNG/SVG export.
+  - `MindMapCanvasView.swift` — AppKit `NSView` canvas with mousewheel zoom-to-pointer, L+R chord pan, trackpad pan, marquee select, reparent drag, floating topic drag, callout drag, 3-handle arrow drag, bottom-right resize handles, summary bracket hit-testing, Spacebar Quick Look (`QLPreviewPanel`), context menus.
+  - `MapCanvasRenderer.swift` — shared CoreGraphics renderer for live canvas (viewport-culled), PDF, and PNG export; draws swim lanes, Venn circles, timeline/fishbone spines, arrowheads, dynamic callout tails, canvas backgrounds/grids/images, and rich inline cards.
+  - `VectorIconDrawer.swift` — pure CoreGraphics vector paths (envelope, calendar, folder/tag) and SF Symbol palette outlines (no `lockFocus()` bitmaps).
+  - `InspectorView.swift` — Style (incl. Branch Layout Mixed, Tags, Boundaries, Markers, Images), Notes (Markdown), Files (linked/embedded, drives, emails, folders), Tasks.
+  - `InlineTopicEditorOverlay.swift` — SwiftUI inline editor (avoids AppKit `NSTextView` constraint crash on `Tab`).
+  - `OutlineView.swift`, `MiniMapView.swift`, `GlobalSearchSheet.swift`, `ThemeEditorSheet.swift` (includes `CanvasBackgroundEditorSection`), `TemplatePickerSheet.swift`, `DocumentWorkbenchSheet.swift`, `DocumentLinkResolver.swift`, `AttachmentThumbnailCache.swift`, `PilotMailBridgeClient.swift`, `PilotMailSheets.swift` (includes adaptive Dark Mode `TodoEditorSheet`), `AttachFilePromptSheet.swift`.
+- **`PilotMapTests/PilotMapCoreTests.swift`** — 29 XCTest unit tests covering all 11 layouts (zero overlaps + 600-node perf), persistence, backward compatibility, undo/redo, search, SVG, `.docx`/`.xlsx`, PilotMail snapshots, resizable metadata, floating/callout/summary/split/merge/balance/tags, mixed layouts, templates, and canvas backgrounds.
+
+---
+
+## Standing User Rules & UX Conventions
+1. **Plain English:** The user is not a software developer — keep explanations concise and jargon-free.
+2. **PilotMail rebuild notice:** On **every** release/update, explicitly tell the user whether they **DO** or **DO NOT** need to rebuild PilotMail.
+3. **Packaged builds:** Always replace, ad-hoc sign, and verify `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` with the latest optimized Release build.
+4. **Versioned releases:** Always bump version/build, update the bottom-right version badge fallback, run tests, update `ROADMAP.md` & `HANDOFF.md`, commit, tag `vX.Y.Z`, and push to GitHub.
+5. **Clickable links:** Always use `file://` markdown links for local files referenced in replies.
+6. **Preserve established UX behaviors:**
+   - Mousewheel rolls zoom toward/away from cursor; trackpad two-finger scroll pans; Left+Right mouse button chord pans.
+   - Single-click selects inline items (images, files, emails, folders, to-dos, calendar items) without auto-opening; double-click or Spacebar opens/toggles Quick Look.
+   - Pressing Delete on a selected inline item removes **only** that item — never the enclosing topic bubble, subtopics, flags, or colors.
+   - Proportional bottom-right corner resize handles on thumbnails, banner images, and mail folder icons.
+   - Embedded files/images = clean thumbnail (no paperclip); linked files/images = thumbnail + paperclip badge (blue online, orange offline).
+   - Keep icons razor-sharp via `VectorIconDrawer` (no blurry `lockFocus()` bitmaps) and ensure sheets/editors work cleanly in both Light & Dark Mode (avoid hardcoded light backgrounds behind adaptive text).
+   - Never add empty/redundant `.labelsHidden()` omissions on segmented pickers in narrow Inspector panes (avoids vertical wrapping like `In-spec-tor`).
