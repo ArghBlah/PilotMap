@@ -442,6 +442,50 @@ extension MindMapData {
         if relationships.count != before { modifiedAt = Date() }
     }
 
+    public mutating func updateRelationshipGeometry(
+        _ id: UUID,
+        startAnchor: Point2D?,
+        endAnchor: Point2D?,
+        controlOffset: Point2D?
+    ) {
+        guard let idx = relationships.firstIndex(where: { $0.id == id }) else { return }
+        relationships[idx].startAnchor = startAnchor
+        relationships[idx].endAnchor = endAnchor
+        relationships[idx].controlOffset = controlOffset
+        modifiedAt = Date()
+    }
+
+    public mutating func resetRelationshipGeometry(_ id: UUID) {
+        updateRelationshipGeometry(id, startAnchor: nil, endAnchor: nil, controlOffset: nil)
+    }
+
+    // MARK: - Attachments (Documents)
+
+    public mutating func addAttachment(_ attachment: TopicAttachment, to nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        node.attachments.append(attachment)
+        nodes[nodeID] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func updateAttachment(_ attachment: TopicAttachment, on nodeID: UUID) {
+        guard var node = nodes[nodeID],
+              let idx = node.attachments.firstIndex(where: { $0.id == attachment.id }) else { return }
+        node.attachments[idx] = attachment
+        nodes[nodeID] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func removeAttachment(_ attachmentID: UUID, from nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        let before = node.attachments.count
+        node.attachments.removeAll { $0.id == attachmentID }
+        if node.attachments.count != before {
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
     // MARK: - Icons, Images, Notes, Tasks & Links
 
     public mutating func toggleIcon(_ iconID: String, on ids: Set<UUID>) {

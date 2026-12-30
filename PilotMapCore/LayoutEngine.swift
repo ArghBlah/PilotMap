@@ -209,7 +209,7 @@ public struct LayoutEngine {
             w += task.dueDate != nil ? 76.0 : 22.0
         }
         let hasNotes = !(node.notesMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        if hasNotes || !node.links.isEmpty {
+        if hasNotes || !node.links.isEmpty || !node.attachments.isEmpty {
             h += 18.0
         }
         if let img = node.image {
@@ -530,23 +530,35 @@ public struct LayoutEngine {
         var relationshipLayouts: [RelationshipLayout] = []
         for rel in map.relationships {
             guard let a = nodeLayouts[rel.fromID], let b = nodeLayouts[rel.toID] else { continue }
-            let (start, end) = closestAnchorPoints(from: a.frame, to: b.frame)
-            let dx = end.x - start.x
-            let dy = end.y - start.y
-            let dist = max(1.0, hypot(dx, dy))
-            let nx = -dy / dist
-            let ny = dx / dist
-            let bend = min(92.0, max(36.0, dist * 0.24))
-            // Curve nicely upward when roughly horizontal
-            let sign: Double = (ny > 0.15) ? -1.0 : 1.0
-            let midBaseX = (start.x + end.x) / 2.0
-            let midBaseY = (start.y + end.y) / 2.0
-            let control = Point2D(x: midBaseX + nx * bend * sign, y: midBaseY + ny * bend * sign)
-            // Quadratic Bezier point at t = 0.5
-            let mid = Point2D(
-                x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x,
-                y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y
-            )
+            let auto = closestAnchorPoints(from: a.frame, to: b.frame)
+            let start = rel.startAnchor.map { Self.perimeterPoint(on: a.frame, normalized: $0) } ?? auto.0
+            let end = rel.endAnchor.map { Self.perimeterPoint(on: b.frame, normalized: $0) } ?? auto.1
+
+            let control: Point2D
+            let mid: Point2D
+            if let offset = rel.controlOffset {
+                let chordMidX = (start.x + end.x) / 2.0
+                let chordMidY = (start.y + end.y) / 2.0
+                mid = Point2D(x: chordMidX + offset.x, y: chordMidY + offset.y)
+                // Quadratic Bezier passes through `mid` at t = 0.5 when control = 2*mid - chordMid
+                control = Point2D(x: 2.0 * mid.x - chordMidX, y: 2.0 * mid.y - chordMidY)
+            } else {
+                let dx = end.x - start.x
+                let dy = end.y - start.y
+                let dist = max(1.0, hypot(dx, dy))
+                let nx = -dy / dist
+                let ny = dx / dist
+                let bend = min(92.0, max(36.0, dist * 0.24))
+                let sign: Double = (ny > 0.15) ? -1.0 : 1.0
+                let midBaseX = (start.x + end.x) / 2.0
+                let midBaseY = (start.y + end.y) / 2.0
+                control = Point2D(x: midBaseX + nx * bend * sign, y: midBaseY + ny * bend * sign)
+                mid = Point2D(
+                    x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x,
+                    y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y
+                )
+            }
+
             relationshipLayouts.append(RelationshipLayout(
                 id: rel.id,
                 fromID: rel.fromID,
@@ -574,8 +586,9 @@ public struct LayoutEngine {
             bounds = bounds.union(bl.frame)
         }
         for rl in relationshipLayouts {
-            let pRect = Rect2D(x: rl.midpoint.x - 24, y: rl.midpoint.y - 14, width: 48, height: 28)
-            bounds = bounds.union(pRect)
+            bounds = bounds.union(Rect2D(x: rl.start.x - 8, y: rl.start.y - 8, width: 16, height: 16))
+            bounds = bounds.union(Rect2D(x: rl.end.x - 8, y: rl.end.y - 8, width: 16, height: 16))
+            bounds = bounds.union(Rect2D(x: rl.midpoint.x - 24, y: rl.midpoint.y - 14, width: 48, height: 28))
         }
 
         return MapLayoutResult(
@@ -586,6 +599,32 @@ public struct LayoutEngine {
             relationships: relationshipLayouts,
             bounds: bounds
         )
+    }
+
+    /// Projects a ray from `rect.center` in direction `normalized` onto the exact perimeter of `rect`.
+    public static func perimeterPoint(on rect: Rect2D, normalized: Point2D) -> Point2D {
+        let hw = max(1.0, rect.width / 2.0)
+        let hh = max(1.0, rect.height / 2.0)
+        let dx = normalized.x
+        let dy = normalized.y
+        if abs(dx) < 0.0001 && abs(dy) < 0.0001 {
+            return Point2D(x: rect.maxX, y: rect.midY)
+        }
+        let scale = max(abs(dx), abs(dy))
+        let px = dx / scale
+        let py = dy / scale
+        return Point2D(x: rect.midX + px * hw, y: rect.midY + py * hh)
+    }
+
+    /// Converts an arbitrary canvas point into a normalized perimeter direction vector in [-1, 1].
+    public static func normalizedAnchor(for point: Point2D, on rect: Rect2D) -> Point2D {
+        let hw = max(1.0, rect.width / 2.0)
+        let hh = max(1.0, rect.height / 2.0)
+        let rx = (point.x - rect.midX) / hw
+        let ry = (point.y - rect.midY) / hh
+        let m = max(abs(rx), abs(ry))
+        guard m > 0.0001 else { return Point2D(x: 1, y: 0) }
+        return Point2D(x: rx / m, y: ry / m)
     }
 
     private static func closestAnchorPoints(from a: Rect2D, to b: Rect2D) -> (Point2D, Point2D) {

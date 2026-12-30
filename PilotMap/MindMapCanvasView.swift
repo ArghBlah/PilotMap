@@ -25,12 +25,17 @@ struct MindMapCanvasView: NSViewRepresentable {
 
 // MARK: - Canvas Drag State
 
+private enum RelationshipHandleKind {
+    case start, midpoint, end
+}
+
 private enum CanvasInteraction {
     case none
     case panning(startPoint: CGPoint, startPan: CGPoint)
     case marquee(startCanvas: CGPoint, currentCanvas: CGPoint, initialSelection: Set<UUID>)
     case potentialNodeDrag(nodeID: UUID, startView: CGPoint, startCanvas: CGPoint, movingIDs: [UUID])
     case draggingNodes(movingIDs: [UUID], currentCanvas: CGPoint, dropTarget: DropTarget?)
+    case draggingRelationshipHandle(relID: UUID, handle: RelationshipHandleKind, beforeMap: MindMapData)
 }
 
 private struct DropTarget: Equatable {
@@ -209,6 +214,31 @@ final class MindMapCanvasNSView: NSView {
         let p = Point2D(canvasPt)
         for nl in layoutResult.orderedNodes.reversed() {
             if nl.frame.contains(p) { return nl.id }
+        }
+        return nil
+    }
+
+    private func hitTestSelectedRelationshipHandle(at canvasPt: CGPoint) -> (UUID, RelationshipHandleKind)? {
+        guard let selID = controller?.selectedRelationshipID,
+              let rl = layoutResult.relationships.first(where: { $0.id == selID }) else { return nil }
+        let hitRadius = Double(10 / max(zoom, 0.45))
+        let p = Point2D(canvasPt)
+
+        // Midpoint handle (offset slightly above pill when a label is present)
+        let midHandleCenter: Point2D
+        if let label = rl.label, !label.isEmpty {
+            midHandleCenter = Point2D(x: rl.midpoint.x, y: rl.midpoint.y - 16)
+        } else {
+            midHandleCenter = rl.midpoint
+        }
+        if hypot(p.x - midHandleCenter.x, p.y - midHandleCenter.y) <= hitRadius {
+            return (selID, .midpoint)
+        }
+        if hypot(p.x - rl.start.x, p.y - rl.start.y) <= hitRadius {
+            return (selID, .start)
+        }
+        if hypot(p.x - rl.end.x, p.y - rl.end.y) <= hitRadius {
+            return (selID, .end)
         }
         return nil
     }
@@ -463,13 +493,10 @@ final class MindMapCanvasNSView: NSView {
 
         let pb = sender.draggingPasteboard
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           let first = urls.first {
-            let type = UTType(filenameExtension: first.pathExtension)
-            if type?.conforms(to: .image) == true {
-                controller.attachImage(from: first, to: targetID)
-                controller.select(targetID)
-                return true
-            }
+           !urls.isEmpty {
+            controller.promptAttachFiles(urls: urls, to: targetID)
+            controller.select(targetID)
+            return true
         }
         if let img = NSImage(pasteboard: pb) {
             controller.attachImage(nsImage: img, to: targetID)
@@ -567,6 +594,13 @@ final class MindMapCanvasNSView: NSView {
             return
         }
 
+        // Selected relationship angle handles (checked BEFORE node hit-testing!)
+        if let (relID, handle) = hitTestSelectedRelationshipHandle(at: cp) {
+            interaction = .draggingRelationshipHandle(relID: relID, handle: handle, beforeMap: controller.map)
+            NSCursor.crosshair.set()
+            return
+        }
+
         // Collapse / Expand badge
         if let badgeID = hitTestBadge(at: cp) {
             controller.toggleCollapse([badgeID])
@@ -584,6 +618,22 @@ final class MindMapCanvasNSView: NSView {
                     controller.select(nodeID)
                     controller.showInspector = true
                     controller.inspectorTab = .notes
+                    return
+                }
+                if let fb = zones.filesBadgeRect, fb.contains(cp), let node = controller.map.nodes[nodeID], !node.attachments.isEmpty {
+                    controller.select(nodeID)
+                    if node.attachments.count == 1 {
+                        let att = node.attachments[0]
+                        if controller.resolveAttachment(att, on: nodeID).isAvailable {
+                            controller.openDocumentWorkbench(for: att, on: nodeID)
+                        } else {
+                            controller.showInspector = true
+                            controller.inspectorTab = .files
+                        }
+                    } else {
+                        controller.showInspector = true
+                        controller.inspectorTab = .files
+                    }
                     return
                 }
                 if let lb = zones.linksBadgeRect, lb.contains(cp), let node = controller.map.nodes[nodeID], !node.links.isEmpty {
@@ -681,6 +731,27 @@ final class MindMapCanvasNSView: NSView {
             let drop = computeDropTarget(at: cp, movingIDs: movingIDs)
             interaction = .draggingNodes(movingIDs: movingIDs, currentCanvas: cp, dropTarget: drop)
             needsDisplay = true
+        case .draggingRelationshipHandle(let relID, let handle, _):
+            guard let rel = controller.map.relationships.first(where: { $0.id == relID }),
+                  let rl = layoutResult.relationships.first(where: { $0.id == relID }),
+                  let fromNode = layoutResult.nodes[rel.fromID],
+                  let toNode = layoutResult.nodes[rel.toID] else { break }
+            let dragPt = Point2D(cp)
+            switch handle {
+            case .start:
+                let newAnchor = LayoutEngine.normalizedAnchor(for: dragPt, on: fromNode.frame)
+                controller.previewRelationshipGeometry(relID, startAnchor: newAnchor, endAnchor: rel.endAnchor, controlOffset: rel.controlOffset)
+            case .end:
+                let newAnchor = LayoutEngine.normalizedAnchor(for: dragPt, on: toNode.frame)
+                controller.previewRelationshipGeometry(relID, startAnchor: rel.startAnchor, endAnchor: newAnchor, controlOffset: rel.controlOffset)
+            case .midpoint:
+                let chordMidX = (rl.start.x + rl.end.x) / 2.0
+                let chordMidY = (rl.start.y + rl.end.y) / 2.0
+                let adjustedY = (rl.label?.isEmpty == false) ? dragPt.y + 16.0 : dragPt.y
+                let newOffset = Point2D(x: dragPt.x - chordMidX, y: adjustedY - chordMidY)
+                controller.previewRelationshipGeometry(relID, startAnchor: rel.startAnchor, endAnchor: rel.endAnchor, controlOffset: newOffset)
+            }
+            needsDisplay = true
         }
     }
 
@@ -705,6 +776,9 @@ final class MindMapCanvasNSView: NSView {
             if let drop = dropTarget {
                 controller.reparent(ids: movingIDs, to: drop.parentID, atIndex: drop.insertIndex, side: drop.side)
             }
+        case .draggingRelationshipHandle(_, _, let beforeMap):
+            controller.commitRelationshipGeometry(beforeMap: beforeMap)
+            NSCursor.arrow.set()
         case .marquee(let start, let current, _):
             if hypot(current.x - start.x, current.y - start.y) < 3 {
                 controller.select(controller.map.rootID)

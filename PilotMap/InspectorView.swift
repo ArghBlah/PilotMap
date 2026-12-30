@@ -30,6 +30,11 @@ struct InspectorView: View {
                     }
                 case .notes:
                     NotesInspectorTab(controller: controller, node: node)
+                case .files:
+                    ScrollView {
+                        FilesInspectorTab(controller: controller, node: node)
+                            .padding(12)
+                    }
                 case .task:
                     ScrollView {
                         TaskAndLinksInspectorTab(controller: controller, library: library, node: node)
@@ -98,6 +103,22 @@ struct InspectorView: View {
                 swatchRow(selectedHex: rel.colorHex ?? "#E05752") { hex in
                     controller.updateRelationship(rel.id, label: rel.label, colorHex: hex, isDashed: rel.isDashed, arrowStyle: rel.arrowStyle)
                 }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Tip: Drag the start, midpoint, or tip handles on the canvas to adjust arrow angles and avoid overlaps.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Button {
+                    controller.resetRelationshipGeometry(rel.id)
+                } label: {
+                    Label("Reset Curve & Angles", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!rel.hasCustomGeometry)
             }
 
             Spacer()
@@ -506,6 +527,202 @@ private struct NotesInspectorTab: View {
         }
         draft += prefix
         controller.updateNotes(for: node.id, markdown: draft)
+    }
+}
+
+// MARK: - Files & Documents Tab (Milestone 3)
+
+private struct FilesInspectorTab: View {
+    @Bindable var controller: MapDocumentController
+    let node: TopicNode
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Button {
+                    controller.attachFilesPanel(mode: .linked, to: node.id)
+                } label: {
+                    Label("Link…", systemImage: "link")
+                        .font(.caption)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    controller.attachFilesPanel(mode: .embedded, to: node.id)
+                } label: {
+                    Label("Embed…", systemImage: "tray.and.arrow.down")
+                        .font(.caption)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+
+            if node.attachments.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.tertiary)
+                    Text("No attached files yet")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text("Drag files from Finder directly onto this topic, or use Link / Embed above.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                ForEach(node.attachments) { att in
+                    attachmentCard(att)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func attachmentCard(_ att: TopicAttachment) -> some View {
+        let avail = DocumentLinkResolver.resolve(att, packageURL: controller.packageURL).availability
+        let resolvedURL: URL? = {
+            if case .available(let u) = avail { return u }
+            return nil
+        }()
+        let isOffline = !avail.isAvailable
+        let canInlineEdit = resolvedURL != nil && DocumentLinkResolver.supportsInlineEditing(att.fileExtension)
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(nsImage: DocumentLinkResolver.icon(for: att, resolvedURL: resolvedURL))
+                    .resizable()
+                    .frame(width: 26, height: 26)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(att.displayName)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(2)
+                    HStack(spacing: 5) {
+                        Text(DocumentLinkResolver.volumeBadgeLabel(for: att, isOffline: isOffline))
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background((isOffline ? Color.orange : (att.storageMode == .embedded ? Color.green : Color.blue)).opacity(0.16), in: Capsule())
+                            .foregroundStyle(isOffline ? Color.orange : (att.storageMode == .embedded ? Color.green : Color.blue))
+                        if let sz = DocumentLinkResolver.formattedSize(att.fileSizeBytes) {
+                            Text(sz).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            switch avail {
+            case .available:
+                HStack(spacing: 6) {
+                    Button {
+                        controller.openDocumentWorkbench(for: att, on: node.id, editMode: false)
+                    } label: {
+                        Label("Preview", systemImage: "eye").font(.caption2)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    if canInlineEdit {
+                        Button {
+                            controller.openDocumentWorkbench(for: att, on: node.id, editMode: true)
+                        } label: {
+                            Label("Edit", systemImage: "pencil").font(.caption2)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        controller.openAttachmentInHostApp(att, on: node.id)
+                    } label: {
+                        Image(systemName: "arrow.up.forward.app")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open in host app")
+
+                    Button {
+                        controller.revealAttachmentInFinder(att, on: node.id)
+                    } label: {
+                        Image(systemName: "folder")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Reveal in Finder")
+
+                    Menu {
+                        if att.storageMode == .linked && att.kind != .folder {
+                            Button("Copy into Map (Embed)") {
+                                controller.convertAttachmentToEmbedded(att, on: node.id)
+                            }
+                        }
+                        if att.storageMode == .linked {
+                            Button("Relocate Link…") {
+                                controller.relocateLinkedAttachment(att, on: node.id)
+                            }
+                        }
+                        Divider()
+                        Button("Remove from Topic", role: .destructive) {
+                            controller.removeAttachment(att, from: node.id)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .frame(width: 18)
+                }
+
+            case .offlineVolume(let name, _, let serverURL):
+                Text("Drive “\(name)” is currently offline.")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                HStack(spacing: 6) {
+                    if let serverURL {
+                        Button("Reconnect Share") {
+                            DocumentLinkResolver.reconnectShare(serverURL)
+                        }
+                        .controlSize(.small)
+                    }
+                    Button("Relocate…") {
+                        controller.relocateLinkedAttachment(att, on: node.id)
+                    }
+                    .controlSize(.small)
+                    Spacer()
+                    Button {
+                        controller.removeAttachment(att, from: node.id)
+                    } label: {
+                        Image(systemName: "trash").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+            case .missing(let lastPath):
+                Text("Missing: \(lastPath)")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    Button("Relocate…") {
+                        controller.relocateLinkedAttachment(att, on: node.id)
+                    }
+                    .controlSize(.small)
+                    Spacer()
+                    Button {
+                        controller.removeAttachment(att, from: node.id)
+                    } label: {
+                        Image(systemName: "trash").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(9)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isOffline ? Color.orange.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1))
     }
 }
 

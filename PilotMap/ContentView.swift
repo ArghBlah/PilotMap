@@ -38,7 +38,7 @@ struct ContentView: View {
                     if doc.showInspector {
                         Divider()
                         InspectorView(controller: doc, library: library)
-                            .frame(width: 286)
+                            .frame(width: 304)
                             .transition(.move(edge: .trailing))
                     }
                 }
@@ -162,6 +162,22 @@ struct ContentView: View {
         .sheet(isPresented: $showRenameSheet) { renameSheet }
         .sheet(isPresented: Bindable(doc).showThemeEditor) { ThemeEditorSheet(controller: doc) }
         .sheet(isPresented: Bindable(doc).showGlobalSearch) { GlobalSearchSheet(controller: doc, library: library) }
+        .sheet(item: Bindable(doc).pendingFileDrop) { drop in
+            AttachFilePromptSheet(
+                drop: drop,
+                onChoose: { mode in
+                    doc.attachFiles(drop.urls, mode: mode, to: drop.targetNodeID)
+                },
+                onEmbedAsThumbnail: {
+                    if let first = drop.urls.first {
+                        doc.attachImage(from: first, to: drop.targetNodeID)
+                    }
+                }
+            )
+        }
+        .sheet(item: Bindable(doc).activeWorkbench) { wb in
+            DocumentWorkbenchSheet(workbench: wb, packageURL: doc.packageURL)
+        }
         .alert("PilotMap", isPresented: Binding(
             get: { library.lastError != nil },
             set: { if !$0 { library.lastError = nil } }
@@ -375,10 +391,25 @@ struct ContentView: View {
                     .help("Zoom In (⌘+)")
                 }
             }
+
+            Divider().frame(height: 12)
+
+            Text("v\(appVersion)")
+                .font(.system(size: 10.5).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .help("PilotMap \(appVersion) (\(appBuild))")
         }
         .padding(.horizontal, 12)
         .frame(height: 26)
         .background(.bar)
+    }
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+    }
+
+    private var appBuild: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
     }
 
     private var saveDotColor: Color {

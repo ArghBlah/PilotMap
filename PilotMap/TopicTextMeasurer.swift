@@ -55,7 +55,7 @@ enum TopicTextMeasurer {
     static func measure(_ node: TopicNode, depth: Int) -> Size2D {
         let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")"
         let imgKey = node.image.map { "\($0.displayWidth)x\($0.displayHeight)-\($0.placement.rawValue)" } ?? ""
-        let metaKey = "\(node.icons.count)|\(node.task != nil ? (node.task?.dueDate != nil ? "td" : "t") : "")|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")"
+        let metaKey = "\(node.icons.count)|\(node.task != nil ? (node.task?.dueDate != nil ? "td" : "t") : "")|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count)"
         let key = "\(depth)|\(styleKey)|\(imgKey)|\(metaKey)|\(node.title)"
         if let cached = cache[key] { return cached }
 
@@ -91,13 +91,14 @@ enum TopicTextMeasurer {
         }
         contentW += leadingRowW
 
-        // Metadata footer strip (due date, notes icon, links icon)
-        let showFooter = hasNotes(node) || !node.links.isEmpty || (node.task?.dueDate != nil)
+        // Metadata footer strip (due date, notes icon, links icon, files icon)
+        let showFooter = hasNotes(node) || !node.links.isEmpty || !node.attachments.isEmpty || (node.task?.dueDate != nil)
         var footerW: CGFloat = 0
         if showFooter {
             if node.task?.dueDate != nil { footerW += 58 }
             if hasNotes(node) { footerW += 18 }
             if !node.links.isEmpty { footerW += 18 }
+            if !node.attachments.isEmpty { footerW += 30 }
             contentW = max(contentW, footerW)
             contentH += 19
         }

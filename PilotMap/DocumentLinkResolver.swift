@@ -1,0 +1,251 @@
+import Foundation
+import AppKit
+import PilotMapCore
+
+enum DocumentAvailability: Equatable {
+    case available(URL)
+    case offlineVolume(volumeName: String, volumeKind: VolumeKind, serverURL: String?)
+    case missing(lastPath: String)
+
+    var isAvailable: Bool {
+        if case .available = self { return true }
+        return false
+    }
+}
+
+enum DocumentLinkResolver {
+    static func detectVolumeInfo(for url: URL) -> (name: String?, kind: VolumeKind, serverURL: String?) {
+        let keys: Set<URLResourceKey> = [
+            .volumeNameKey,
+            .volumeIsLocalKey,
+            .volumeIsRemovableKey,
+            .volumeIsInternalKey,
+            .volumeURLForRemountingKey
+        ]
+        guard let vals = try? url.resourceValues(forKeys: keys) else {
+            if url.path.hasPrefix("/Volumes/") {
+                let comps = url.pathComponents
+                let volName = comps.count > 2 ? comps[2] : nil
+                return (volName, .unknown, nil)
+            }
+            return (nil, .local, nil)
+        }
+
+        let name = vals.volumeName
+        let isLocal = vals.volumeIsLocal ?? true
+        let isInternal = vals.volumeIsInternal ?? true
+        let isRemovable = vals.volumeIsRemovable ?? false
+        let remount = vals.volumeURLForRemounting?.absoluteString
+
+        if !isLocal || remount != nil {
+            return (name, .network, remount)
+        }
+        if isRemovable || !isInternal {
+            return (name, .usb, nil)
+        }
+        return (name, .local, nil)
+    }
+
+    static func fileSize(at url: URL) -> Int64? {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return (attrs?[.size] as? NSNumber)?.int64Value
+    }
+
+    static func createAttachment(
+        from url: URL,
+        mode: AttachmentStorageMode,
+        packageURL: URL
+    ) throws -> TopicAttachment {
+        let displayName = url.lastPathComponent
+        let ext = url.pathExtension.lowercased()
+        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+
+        if mode == .embedded && !isDir {
+            let (relPath, size) = try MapPackageStore.embedFile(from: url, in: packageURL)
+            return TopicAttachment(
+                kind: .document,
+                storageMode: .embedded,
+                displayName: displayName,
+                fileExtension: ext,
+                relativePath: relPath,
+                externalPath: nil,
+                bookmarkBase64: nil,
+                volumeName: "Embedded",
+                volumeKind: .local,
+                networkServerURL: nil,
+                fileSizeBytes: size
+            )
+        }
+
+        // Linked file or folder: capture macOS bookmark + volume metadata
+        let bookmarkData = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        let vol = detectVolumeInfo(for: url)
+        let size = isDir ? nil : fileSize(at: url)
+        return TopicAttachment(
+            kind: isDir ? .folder : .document,
+            storageMode: .linked,
+            displayName: displayName,
+            fileExtension: ext,
+            relativePath: nil,
+            externalPath: url.path,
+            bookmarkBase64: bookmarkData?.base64EncodedString(),
+            volumeName: vol.name,
+            volumeKind: vol.kind,
+            networkServerURL: vol.serverURL,
+            fileSizeBytes: size
+        )
+    }
+
+    static func resolve(
+        _ attachment: TopicAttachment,
+        packageURL: URL?
+    ) -> (availability: DocumentAvailability, refreshedBookmark: String?) {
+        let fm = FileManager.default
+
+        if attachment.storageMode == .embedded {
+            if let packageURL, let rel = attachment.relativePath {
+                let target = MapPackageStore.resolveEmbeddedFile(relativePath: rel, in: packageURL)
+                if fm.fileExists(atPath: target.path) {
+                    return (.available(target), nil)
+                }
+                return (.missing(lastPath: rel), nil)
+            }
+            return (.missing(lastPath: attachment.displayName), nil)
+        }
+
+        // Linked file: try smart macOS bookmark first (survives renames/moves on local volumes!)
+        if let b64 = attachment.bookmarkBase64, let data = Data(base64Encoded: b64) {
+            var isStale = false
+            if let resolved = try? URL(
+                resolvingBookmarkData: data,
+                options: [.withoutUI, .withoutMounting],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            ), fm.fileExists(atPath: resolved.path) {
+                let refreshed: String?
+                if isStale, let newData = try? resolved.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+                    refreshed = newData.base64EncodedString()
+                } else {
+                    refreshed = nil
+                }
+                return (.available(resolved), refreshed)
+            }
+        }
+
+        // Fall back to stored path
+        if let path = attachment.externalPath, !path.isEmpty {
+            let url = URL(fileURLWithPath: path)
+            if fm.fileExists(atPath: path) {
+                return (.available(url), nil)
+            }
+            // Check if the volume mount point itself is offline (USB unplugged or SMB/NFS disconnected)
+            if path.hasPrefix("/Volumes/") {
+                let parts = path.split(separator: "/").map(String.init)
+                if parts.count >= 2 {
+                    let mountPath = "/Volumes/\(parts[1])"
+                    if !fm.fileExists(atPath: mountPath) {
+                        return (.offlineVolume(
+                            volumeName: attachment.volumeName ?? parts[1],
+                            volumeKind: attachment.volumeKind == .local ? .unknown : attachment.volumeKind,
+                            serverURL: attachment.networkServerURL
+                        ), nil)
+                    }
+                }
+            }
+            if attachment.volumeKind == .network || attachment.volumeKind == .usb {
+                return (.offlineVolume(
+                    volumeName: attachment.volumeName ?? (attachment.volumeKind == .network ? "Network Share" : "USB Drive"),
+                    volumeKind: attachment.volumeKind,
+                    serverURL: attachment.networkServerURL
+                ), nil)
+            }
+            return (.missing(lastPath: path), nil)
+        }
+
+        return (.missing(lastPath: attachment.displayName), nil)
+    }
+
+    static func openInHostApp(_ url: URL) {
+        NSWorkspace.shared.open(url)
+    }
+
+    static func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    static func reconnectShare(_ serverURLString: String) {
+        guard let url = URL(string: serverURLString) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    static func convertLinkedToEmbedded(_ attachment: TopicAttachment, packageURL: URL) throws -> TopicAttachment {
+        let resolved = resolve(attachment, packageURL: packageURL)
+        guard case .available(let url) = resolved.availability else {
+            throw MapPackageError.fileWriteFailed("File is currently unavailable and cannot be embedded.")
+        }
+        let (relPath, size) = try MapPackageStore.embedFile(from: url, in: packageURL)
+        var copy = attachment
+        copy.storageMode = .embedded
+        copy.relativePath = relPath
+        copy.externalPath = nil
+        copy.bookmarkBase64 = nil
+        copy.volumeName = "Embedded"
+        copy.volumeKind = .local
+        copy.networkServerURL = nil
+        copy.fileSizeBytes = size
+        return copy
+    }
+
+    static func formattedSize(_ bytes: Int64?) -> String? {
+        guard let bytes, bytes > 0 else { return nil }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    static func icon(for attachment: TopicAttachment, resolvedURL: URL?) -> NSImage {
+        if let resolvedURL {
+            return NSWorkspace.shared.icon(forFile: resolvedURL.path)
+        }
+        if attachment.kind == .folder {
+            return NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Folder") ?? NSImage()
+        }
+        return NSWorkspace.shared.icon(forFileType: attachment.fileExtension.isEmpty ? "public.data" : attachment.fileExtension)
+    }
+
+    static func volumeBadgeLabel(for attachment: TopicAttachment, isOffline: Bool) -> String {
+        if isOffline {
+            if let v = attachment.volumeName, !v.isEmpty { return "\(v) (Offline)" }
+            return "Offline"
+        }
+        if attachment.storageMode == .embedded { return "Embedded" }
+        switch attachment.volumeKind {
+        case .local: return "Local"
+        case .usb: return attachment.volumeName ?? "USB"
+        case .network: return attachment.volumeName ?? "Network"
+        case .unknown: return attachment.volumeName ?? "External"
+        }
+    }
+
+    static func isEditableTextExtension(_ ext: String) -> Bool {
+        ["txt", "md", "markdown", "json", "xml", "yaml", "yml", "log", "swift", "py", "js", "ts", "html", "css", "sh", "ini", "toml"].contains(ext.lowercased())
+    }
+
+    static func isEditableRTFExtension(_ ext: String) -> Bool {
+        ext.lowercased() == "rtf"
+    }
+
+    static func isEditableCSVExtension(_ ext: String) -> Bool {
+        ext.lowercased() == "csv"
+    }
+
+    static func isDocxExtension(_ ext: String) -> Bool {
+        ext.lowercased() == "docx"
+    }
+
+    static func isXlsxExtension(_ ext: String) -> Bool {
+        ext.lowercased() == "xlsx"
+    }
+
+    static func supportsInlineEditing(_ ext: String) -> Bool {
+        isEditableTextExtension(ext) || isEditableRTFExtension(ext) || isEditableCSVExtension(ext) || isDocxExtension(ext) || isXlsxExtension(ext)
+    }
+}

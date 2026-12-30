@@ -406,4 +406,213 @@ final class PilotMapCoreTests: XCTestCase {
         let savedURL = MapPackageStore.assetURL(for: fileName, in: url)
         XCTAssertEqual(try Data(contentsOf: savedURL), payload)
     }
+
+    // MARK: - v0.3.0 Tests (Relationship Handles + Milestone 3 Documents)
+
+    func testRelationshipCustomAnchorsAndMidpointGeometry() {
+        var map = MindMapData.blank(title: "Root")
+        let a = map.addChild(to: map.rootID, title: "A", preferredSide: .right)!
+        let b = map.addChild(to: map.rootID, title: "B", preferredSide: .left)!
+        let relID = map.addRelationship(from: a, to: b, label: "Flow")!
+
+        let baseLayout = LayoutEngine.computeLayout(for: map)
+        let aFrame = baseLayout.nodes[a]!.frame
+        let bFrame = baseLayout.nodes[b]!.frame
+
+        // Perimeter projection hits exact edge
+        let topPoint = LayoutEngine.perimeterPoint(on: aFrame, normalized: Point2D(x: 0, y: -1))
+        XCTAssertEqual(topPoint.y, aFrame.minY, accuracy: 0.01)
+        XCTAssertEqual(topPoint.x, aFrame.midX, accuracy: 0.01)
+
+        let anchor = LayoutEngine.normalizedAnchor(for: topPoint, on: aFrame)
+        XCTAssertEqual(anchor.y, -1.0, accuracy: 0.01)
+
+        // Custom midpoint makes quadratic Bezier pass EXACTLY through dragged point at t = 0.5
+        let customOffset = Point2D(x: 20, y: -95)
+        map.updateRelationshipGeometry(
+            relID,
+            startAnchor: Point2D(x: 0, y: -1),
+            endAnchor: Point2D(x: 0, y: -1),
+            controlOffset: customOffset
+        )
+        let customLayout = LayoutEngine.computeLayout(for: map)
+        let rl = customLayout.relationships[0]
+        let expectedMid = Point2D(
+            x: (rl.start.x + rl.end.x) / 2.0 + customOffset.x,
+            y: (rl.start.y + rl.end.y) / 2.0 + customOffset.y
+        )
+        let bezMidX = 0.25 * rl.start.x + 0.5 * rl.control.x + 0.25 * rl.end.x
+        let bezMidY = 0.25 * rl.start.y + 0.5 * rl.control.y + 0.25 * rl.end.y
+        XCTAssertEqual(bezMidX, expectedMid.x, accuracy: 0.01)
+        XCTAssertEqual(bezMidY, expectedMid.y, accuracy: 0.01)
+        XCTAssertEqual(rl.start.y, aFrame.minY, accuracy: 0.01)
+        XCTAssertEqual(rl.end.y, bFrame.minY, accuracy: 0.01)
+
+        map.resetRelationshipGeometry(relID)
+        XCTAssertFalse(map.relationships[0].hasCustomGeometry)
+    }
+
+    func testAttachmentModelBackwardCompatAndPackageEmbed() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapEmbed-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (pkgURL, _) = try MapPackageStore.createNewMap(named: "Docs Map", in: tempDir)
+        let sourceFile = tempDir.appendingPathComponent("notes.txt")
+        try "Hello PilotMap".write(to: sourceFile, atomically: true, encoding: .utf8)
+
+        let (relPath, size) = try MapPackageStore.embedFile(from: sourceFile, in: pkgURL)
+        XCTAssertTrue(relPath.hasPrefix("files/"))
+        XCTAssertGreaterThan(size, 0)
+        let resolved = MapPackageStore.resolveEmbeddedFile(relativePath: relPath, in: pkgURL)
+        XCTAssertEqual(try String(contentsOf: resolved, encoding: .utf8), "Hello PilotMap")
+
+        let backup = try MapPackageStore.createSafetyBackup(of: resolved, in: pkgURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path))
+
+        // Legacy attachment JSON without new fields must decode cleanly
+        let legacy = """
+        {"id":"00000000-0000-0000-0000-000000000010","kind":"document","displayName":"Report.xlsx","externalPath":"/tmp/Report.xlsx"}
+        """
+        let decoded = try JSONDecoder().decode(TopicAttachment.self, from: Data(legacy.utf8))
+        XCTAssertEqual(decoded.kind, .document)
+        XCTAssertEqual(decoded.storageMode, .linked)
+        XCTAssertEqual(decoded.fileExtension, "xlsx")
+    }
+
+    func testCSVCodecRoundTrip() {
+        let rows = [
+            ["Name", "Note", "Amount"],
+            ["Widget, Pro", "He said \"hi\"", "19.99"],
+            ["Multi\nLine", "Plain", "42"]
+        ]
+        let serialized = CSVCodec.serialize(rows)
+        let parsed = CSVCodec.parse(serialized)
+        XCTAssertEqual(parsed, rows)
+    }
+
+    func testDocxSurgicalEditPreservesStructure() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapDocx-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir.appendingPathComponent("word"), withIntermediateDirectories: true)
+
+        let docXML = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Original Heading</w:t></w:r></w:p>
+            <w:p><w:r><w:rPr><w:i/></w:rPr><w:t>Untouched paragraph</w:t></w:r></w:p>
+            <w:sectPr/>
+          </w:body>
+        </w:document>
+        """
+        let contentTypes = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>
+        """
+        try docXML.write(to: tempDir.appendingPathComponent("word/document.xml"), atomically: true, encoding: .utf8)
+        try contentTypes.write(to: tempDir.appendingPathComponent("[Content_Types].xml"), atomically: true, encoding: .utf8)
+
+        let docxURL = tempDir.deletingLastPathComponent().appendingPathComponent("sample-\(UUID().uuidString).docx")
+        defer { try? FileManager.default.removeItem(at: docxURL) }
+        try zipFolder(tempDir, to: docxURL)
+
+        var model = try OfficeDocumentCodec.loadDocx(from: docxURL)
+        XCTAssertEqual(model.paragraphs.count, 2)
+        XCTAssertEqual(model.paragraphs[0].styleHint, "Heading1")
+        XCTAssertEqual(model.paragraphs[0].text, "Original Heading")
+
+        model.paragraphs[0].text = "Updated Heading"
+        model.paragraphs[0].isModified = true
+        model.appendedParagraphs.append("Brand new paragraph")
+
+        let backup = try OfficeDocumentCodec.saveDocx(model, updating: docxURL, backupPackageURL: nil)
+        defer { try? FileManager.default.removeItem(at: backup.deletingLastPathComponent()) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path))
+
+        let reloaded = try OfficeDocumentCodec.loadDocx(from: docxURL)
+        XCTAssertEqual(reloaded.paragraphs.count, 3)
+        XCTAssertEqual(reloaded.paragraphs[0].text, "Updated Heading")
+        XCTAssertEqual(reloaded.paragraphs[0].styleHint, "Heading1")
+        XCTAssertEqual(reloaded.paragraphs[1].text, "Untouched paragraph")
+        XCTAssertEqual(reloaded.paragraphs[2].text, "Brand new paragraph")
+    }
+
+    func testXlsxSurgicalEditPreservesStylesAndFormulas() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapXlsx-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir.appendingPathComponent("xl/_rels"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tempDir.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true)
+
+        let workbookXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+          <sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets>
+        </workbook>
+        """
+        let relsXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/>
+        </Relationships>
+        """
+        let ssXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Item</t></si></sst>
+        """
+        let sheetXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+          <sheetData>
+            <row r="1">
+              <c r="A1" t="s"><v>0</v></c>
+              <c r="B1" s="3"><v>10</v></c>
+              <c r="C1"><f>B1*2</f><v>20</v></c>
+            </row>
+          </sheetData>
+        </worksheet>
+        """
+        try workbookXML.write(to: tempDir.appendingPathComponent("xl/workbook.xml"), atomically: true, encoding: .utf8)
+        try relsXML.write(to: tempDir.appendingPathComponent("xl/_rels/workbook.xml.rels"), atomically: true, encoding: .utf8)
+        try ssXML.write(to: tempDir.appendingPathComponent("xl/sharedStrings.xml"), atomically: true, encoding: .utf8)
+        try sheetXML.write(to: tempDir.appendingPathComponent("xl/worksheets/sheet1.xml"), atomically: true, encoding: .utf8)
+
+        let xlsxURL = tempDir.deletingLastPathComponent().appendingPathComponent("sample-\(UUID().uuidString).xlsx")
+        defer { try? FileManager.default.removeItem(at: xlsxURL) }
+        try zipFolder(tempDir, to: xlsxURL)
+
+        var wb = try OfficeDocumentCodec.loadXlsx(from: xlsxURL)
+        XCTAssertEqual(wb.sheets.count, 1)
+        XCTAssertEqual(wb.sheets[0].name, "Budget")
+        XCTAssertEqual(wb.sheets[0].cells["A1"]?.displayValue, "Item")
+        XCTAssertEqual(wb.sheets[0].cells["B1"]?.displayValue, "10")
+        XCTAssertEqual(wb.sheets[0].cells["C1"]?.formula, "=B1*2")
+
+        // Edit B1 to 25 and add D1 text
+        wb.sheets[0].cells["B1"]?.displayValue = "25"
+        wb.sheets[0].cells["B1"]?.isModified = true
+        wb.sheets[0].cells["D1"] = XlsxCell(col: 4, row: 1, address: "D1", displayValue: "Updated", isModified: true)
+
+        let backup = try OfficeDocumentCodec.saveXlsx(wb, updating: xlsxURL, backupPackageURL: nil)
+        defer { try? FileManager.default.removeItem(at: backup.deletingLastPathComponent()) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path))
+
+        let reloaded = try OfficeDocumentCodec.loadXlsx(from: xlsxURL)
+        XCTAssertEqual(reloaded.sheets[0].cells["A1"]?.displayValue, "Item")
+        XCTAssertEqual(reloaded.sheets[0].cells["B1"]?.displayValue, "25")
+        XCTAssertEqual(reloaded.sheets[0].cells["C1"]?.formula, "=B1*2")
+        XCTAssertEqual(reloaded.sheets[0].cells["D1"]?.displayValue, "Updated")
+    }
+
+    private func zipFolder(_ dir: URL, to archive: URL) throws {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        proc.currentDirectoryURL = dir
+        proc.arguments = ["-q", "-r", archive.path, "."]
+        try proc.run()
+        proc.waitUntilExit()
+        XCTAssertEqual(proc.terminationStatus, 0)
+    }
 }

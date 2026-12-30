@@ -33,6 +33,33 @@ targets:
           - Info.plist
     info:
       path: PilotMap/Info.plist
+      properties:
+        CFBundleDisplayName: PilotMap
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "3"
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        CFBundleURLTypes:
+          - CFBundleURLName: com.ErikSebellinRoss.pilotmap.url
+            CFBundleURLSchemes:
+              - pilotmap
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PilotMap Mind Map
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
+            LSItemContentTypes:
+              - com.ErikSebellinRoss.pilotmap
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.ErikSebellinRoss.pilotmap
+            UTTypeDescription: PilotMap Mind Map
+            UTTypeConformsTo:
+              - com.apple.package
+              - public.composite-content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - pilotmap
     dependencies:
       - target: PilotMapCore
         embed: true

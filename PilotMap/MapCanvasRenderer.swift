@@ -6,6 +6,7 @@ struct NodeHitZones {
     var taskCheckboxRect: CGRect?
     var notesBadgeRect: CGRect?
     var linksBadgeRect: CGRect?
+    var filesBadgeRect: CGRect?
 }
 
 @MainActor
@@ -436,11 +437,12 @@ final class MapCanvasRenderer {
                 drawImageThumbnail(ctx: ctx, fileName: imgMeta.assetFileName, packageURL: packageURL, in: imgRect, isDark: colors.isDark)
             }
 
-            // Footer reservation (due date / notes / links)
+            // Footer reservation (due date / notes / links / files)
             let hasNotes = TopicTextMeasurer.hasNotes(node)
             let hasLinks = !node.links.isEmpty
+            let hasFiles = !node.attachments.isEmpty
             let hasDue = node.task?.dueDate != nil
-            let hasFooter = hasNotes || hasLinks || hasDue
+            let hasFooter = hasNotes || hasLinks || hasFiles || hasDue
             let footerH: CGFloat = hasFooter ? 19 : 0
             let titleRowRect = CGRect(
                 x: contentRect.minX,
@@ -543,6 +545,32 @@ final class MapCanvasRenderer {
                         sym.tinted(with: tint).draw(in: lr.insetBy(dx: 1, dy: 1))
                     }
                     zones.linksBadgeRect = lr.insetBy(dx: -3, dy: -3)
+                    fx += 19
+                }
+
+                if hasFiles {
+                    let anyOffline = node.attachments.contains { att in
+                        !DocumentLinkResolver.resolve(att, packageURL: packageURL).availability.isAvailable
+                    }
+                    let countLabel = "\(node.attachments.count)"
+                    let cAttrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
+                        .foregroundColor: anyOffline ? NSColor.white : (isRoot ? NSColor.white : NSColor.secondaryLabelColor)
+                    ]
+                    let csz = (countLabel as NSString).size(withAttributes: cAttrs)
+                    let fr = CGRect(x: fx, y: fy, width: 16 + csz.width + 6, height: 15)
+                    if anyOffline {
+                        let fp = CGPath(roundedRect: fr, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
+                        ctx.addPath(fp)
+                        ctx.setFillColor(NSColor.systemOrange.cgColor)
+                        ctx.fillPath()
+                    }
+                    if let sym = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Files") {
+                        let tint = anyOffline ? NSColor.white : (isRoot ? NSColor.white.withAlphaComponent(0.9) : NSColor.secondaryLabelColor)
+                        sym.tinted(with: tint).draw(in: CGRect(x: fr.minX + 2, y: fr.minY + 1.5, width: 12, height: 12))
+                    }
+                    (countLabel as NSString).draw(at: CGPoint(x: fr.minX + 15, y: fr.midY - csz.height / 2), withAttributes: cAttrs)
+                    zones.filesBadgeRect = fr.insetBy(dx: -3, dy: -3)
                 }
             }
         }
@@ -694,6 +722,61 @@ final class MapCanvasRenderer {
             ctx.setFillColor((isSelected ? NSColor.controlAccentColor : color).cgColor)
             ctx.fillPath()
             (label as NSString).draw(at: CGPoint(x: pill.minX + 7, y: pill.midY - sz.height / 2), withAttributes: attrs)
+        }
+
+        // MindManager-style 3 draggable angle handles when selected (root, midpoint, tip)
+        if isSelected {
+            let handlePts: [(CGPoint, Bool)] = [
+                (start, false),
+                (rl.midpoint.cgPoint, true),
+                (end, false)
+            ]
+            // Subtle guide lines from start/end to Bezier control point
+            ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.32).cgColor)
+            ctx.setLineWidth(1.0)
+            ctx.setLineDash(phase: 0, lengths: [3, 3])
+            ctx.beginPath()
+            ctx.move(to: start)
+            ctx.addLine(to: ctrl)
+            ctx.addLine(to: end)
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+
+            for (pt, isMid) in handlePts {
+                let r: CGFloat = isMid ? 6.0 : 5.5
+                let hr = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
+                if isMid && (rl.label == nil || rl.label?.isEmpty == true) {
+                    let hp = CGPath(ellipseIn: hr, transform: nil)
+                    ctx.addPath(hp)
+                    ctx.setFillColor(NSColor.controlAccentColor.cgColor)
+                    ctx.fillPath()
+                    ctx.addPath(hp)
+                    ctx.setStrokeColor(NSColor.white.cgColor)
+                    ctx.setLineWidth(2.0)
+                    ctx.strokePath()
+                } else if isMid {
+                    // Place small crisp handle dot right on top edge of label pill
+                    let dotR: CGFloat = 5.0
+                    let dr = CGRect(x: pt.x - dotR, y: pt.y - 16 - dotR, width: dotR * 2, height: dotR * 2)
+                    let hp = CGPath(ellipseIn: dr, transform: nil)
+                    ctx.addPath(hp)
+                    ctx.setFillColor(NSColor.controlAccentColor.cgColor)
+                    ctx.fillPath()
+                    ctx.addPath(hp)
+                    ctx.setStrokeColor(NSColor.white.cgColor)
+                    ctx.setLineWidth(1.8)
+                    ctx.strokePath()
+                } else {
+                    let hp = CGPath(ellipseIn: hr, transform: nil)
+                    ctx.addPath(hp)
+                    ctx.setFillColor(NSColor.white.cgColor)
+                    ctx.fillPath()
+                    ctx.addPath(hp)
+                    ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+                    ctx.setLineWidth(2.2)
+                    ctx.strokePath()
+                }
+            }
         }
         ctx.restoreGState()
     }

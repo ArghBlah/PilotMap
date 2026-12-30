@@ -21,7 +21,8 @@ enum WorkspaceViewMode: String, CaseIterable, Identifiable {
 enum InspectorTab: String, CaseIterable, Identifiable {
     case style = "Style"
     case notes = "Notes"
-    case task = "Task & Links"
+    case files = "Files"
+    case task = "Tasks"
     var id: String { rawValue }
 }
 
@@ -60,6 +61,8 @@ final class MapDocumentController {
     var showThemeEditor: Bool = false
     var showGlobalSearch: Bool = false
     var searchCurrentMapOnly: Bool = false
+    var pendingFileDrop: PendingFileDrop?
+    var activeWorkbench: ActiveDocumentWorkbench?
 
     // Interactive modes
     var isConnectingRelationship: Bool = false
@@ -593,6 +596,152 @@ final class MapDocumentController {
         }
     }
 
+    func previewRelationshipGeometry(_ id: UUID, startAnchor: Point2D?, endAnchor: Point2D?, controlOffset: Point2D?) {
+        map.updateRelationshipGeometry(id, startAnchor: startAnchor, endAnchor: endAnchor, controlOffset: controlOffset)
+        recomputeLayout()
+        layoutVersion &+= 1
+    }
+
+    func commitRelationshipGeometry(beforeMap: MindMapData, label: String = "Adjust Relationship Arrow") {
+        guard map != beforeMap else { return }
+        undoHistory.record(previousState: beforeMap, label: label)
+        scheduleAutoSave()
+    }
+
+    func resetRelationshipGeometry(_ id: UUID) {
+        performMutation(actionName: "Reset Arrow Angles") { m in
+            m.resetRelationshipGeometry(id)
+        }
+    }
+
+    // MARK: - Documents & Files (Linked / Embedded / Quick Look / Editing)
+
+    func promptAttachFiles(urls: [URL], to nodeID: UUID) {
+        guard !urls.isEmpty, let node = map.nodes[nodeID] else { return }
+        pendingFileDrop = PendingFileDrop(urls: urls, targetNodeID: nodeID, targetNodeTitle: node.title)
+    }
+
+    func attachFilesPanel(mode: AttachmentStorageMode, to nodeID: UUID? = nil) {
+        let target = nodeID ?? primarySelectedID ?? map.rootID
+        let panel = NSOpenPanel()
+        panel.title = mode == .embedded ? "Embed File(s) in Map" : "Link File(s) or Folder"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = (mode == .linked)
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            attachFiles(panel.urls, mode: mode, to: target)
+        }
+    }
+
+    func attachFiles(_ urls: [URL], mode: AttachmentStorageMode, to nodeID: UUID) {
+        guard let packageURL else {
+            onError?("Save the map before attaching files.")
+            return
+        }
+        var created: [TopicAttachment] = []
+        for url in urls {
+            do {
+                let att = try DocumentLinkResolver.createAttachment(from: url, mode: mode, packageURL: packageURL)
+                created.append(att)
+            } catch {
+                onError?("Could not attach “\(url.lastPathComponent)”: \(error.localizedDescription)")
+            }
+        }
+        guard !created.isEmpty else { return }
+        performMutation(actionName: created.count == 1 ? "Attach File" : "Attach Files") { m in
+            for att in created {
+                m.addAttachment(att, to: nodeID)
+            }
+        }
+        select(nodeID)
+        showInspector = true
+        inspectorTab = .files
+    }
+
+    func resolveAttachment(_ attachment: TopicAttachment, on nodeID: UUID) -> DocumentAvailability {
+        let res = DocumentLinkResolver.resolve(attachment, packageURL: packageURL)
+        if let refreshed = res.refreshedBookmark {
+            var updated = attachment
+            updated.bookmarkBase64 = refreshed
+            map.updateAttachment(updated, on: nodeID)
+            scheduleAutoSave()
+        }
+        return res.availability
+    }
+
+    func openDocumentWorkbench(for attachment: TopicAttachment, on nodeID: UUID, editMode: Bool = false) {
+        let avail = resolveAttachment(attachment, on: nodeID)
+        switch avail {
+        case .available(let url):
+            activeWorkbench = ActiveDocumentWorkbench(attachment: attachment, nodeID: nodeID, resolvedURL: url, startInEditMode: editMode)
+        case .offlineVolume(let name, _, let serverURL):
+            if let serverURL {
+                onError?("“\(attachment.displayName)” is on offline drive “\(name)”. Use Reconnect Share (\(serverURL)) to bring it back online.")
+            } else {
+                onError?("“\(attachment.displayName)” is on offline drive “\(name)”. Connect the drive and try again.")
+            }
+        case .missing(let path):
+            onError?("Could not find “\(attachment.displayName)” at \(path).")
+        }
+    }
+
+    func openAttachmentInHostApp(_ attachment: TopicAttachment, on nodeID: UUID) {
+        let avail = resolveAttachment(attachment, on: nodeID)
+        if case .available(let url) = avail {
+            DocumentLinkResolver.openInHostApp(url)
+        } else {
+            openDocumentWorkbench(for: attachment, on: nodeID)
+        }
+    }
+
+    func revealAttachmentInFinder(_ attachment: TopicAttachment, on nodeID: UUID) {
+        let avail = resolveAttachment(attachment, on: nodeID)
+        if case .available(let url) = avail {
+            DocumentLinkResolver.revealInFinder(url)
+        } else {
+            openDocumentWorkbench(for: attachment, on: nodeID)
+        }
+    }
+
+    func convertAttachmentToEmbedded(_ attachment: TopicAttachment, on nodeID: UUID) {
+        guard let packageURL else { return }
+        do {
+            let embedded = try DocumentLinkResolver.convertLinkedToEmbedded(attachment, packageURL: packageURL)
+            performMutation(actionName: "Embed Linked File") { m in
+                m.updateAttachment(embedded, on: nodeID)
+            }
+        } catch {
+            onError?(error.localizedDescription)
+        }
+    }
+
+    func relocateLinkedAttachment(_ attachment: TopicAttachment, on nodeID: UUID) {
+        guard let packageURL else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Locate “\(attachment.displayName)”"
+        panel.canChooseFiles = (attachment.kind != .folder)
+        panel.canChooseDirectories = (attachment.kind == .folder)
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                var updated = try DocumentLinkResolver.createAttachment(from: url, mode: .linked, packageURL: packageURL)
+                updated.id = attachment.id
+                updated.addedAt = attachment.addedAt
+                performMutation(actionName: "Relocate File Link") { m in
+                    m.updateAttachment(updated, on: nodeID)
+                }
+            } catch {
+                onError?(error.localizedDescription)
+            }
+        }
+    }
+
+    func removeAttachment(_ attachment: TopicAttachment, from nodeID: UUID) {
+        performMutation(actionName: "Remove Attachment") { m in
+            m.removeAttachment(attachment.id, from: nodeID)
+        }
+    }
+
     // MARK: - Icons & Images
 
     func toggleIconOnSelected(_ iconID: String) {
@@ -625,7 +774,7 @@ final class MapDocumentController {
     }
 
     func attachImage(from fileURL: URL, to nodeID: UUID) {
-        guard let packageURL else {
+        guard packageURL != nil else {
             onError?("Save the map before embedding images.")
             return
         }

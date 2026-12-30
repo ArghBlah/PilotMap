@@ -206,4 +206,55 @@ public enum MapPackageStore {
         try data.write(to: destURL, options: .atomic)
         return fileName
     }
+
+    // MARK: - Embedded Files & Safety Backups
+
+    public static func filesDirectoryURL(in packageURL: URL) -> URL {
+        packageURL.appendingPathComponent("files", isDirectory: true)
+    }
+
+    public static func backupsDirectoryURL(in packageURL: URL) -> URL {
+        packageURL.appendingPathComponent("backups", isDirectory: true)
+    }
+
+    public static func resolveEmbeddedFile(relativePath: String, in packageURL: URL) -> URL {
+        packageURL.appendingPathComponent(relativePath)
+    }
+
+    public static func embedFile(from sourceURL: URL, in packageURL: URL) throws -> (relativePath: String, fileSize: Int64) {
+        try ensureSubfolders(at: packageURL)
+        let fm = FileManager.default
+        let prefix = String(UUID().uuidString.prefix(8))
+        let safeName = sanitizeFileName(sourceURL.lastPathComponent)
+        let destFileName = "\(prefix)-\(safeName)"
+        let destURL = filesDirectoryURL(in: packageURL).appendingPathComponent(destFileName)
+        try fm.copyItem(at: sourceURL, to: destURL)
+        let attrs = try? fm.attributesOfItem(atPath: destURL.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        return ("files/\(destFileName)", size)
+    }
+
+    public static func createSafetyBackup(of fileURL: URL, in packageURL: URL?) throws -> URL {
+        let fm = FileManager.default
+        let backupDir: URL
+        if let packageURL {
+            backupDir = backupsDirectoryURL(in: packageURL)
+        } else {
+            backupDir = fileURL.deletingLastPathComponent().appendingPathComponent(".pilotmap-backups", isDirectory: true)
+        }
+        try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: Date())
+        let base = fileURL.deletingPathExtension().lastPathComponent
+        let ext = fileURL.pathExtension
+        let safeBase = sanitizeFileName(base)
+        let name = ext.isEmpty ? "\(safeBase)-\(stamp)" : "\(safeBase)-\(stamp).\(ext)"
+        let destURL = backupDir.appendingPathComponent(name)
+        if fm.fileExists(atPath: destURL.path) {
+            try fm.removeItem(at: destURL)
+        }
+        try fm.copyItem(at: fileURL, to: destURL)
+        return destURL
+    }
 }

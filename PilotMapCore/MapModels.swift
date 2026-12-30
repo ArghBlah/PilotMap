@@ -602,25 +602,96 @@ public struct TaskInfo: Codable, Equatable, Sendable {
     }
 }
 
+public enum AttachmentKind: String, Codable, Sendable {
+    case document
+    case email
+    case folder
+}
+
+public enum AttachmentStorageMode: String, Codable, Sendable {
+    case linked
+    case embedded
+}
+
+public enum VolumeKind: String, Codable, Sendable {
+    case local
+    case usb
+    case network
+    case unknown
+}
+
 public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
-    public var kind: String
+    public var kind: AttachmentKind
+    public var storageMode: AttachmentStorageMode
     public var displayName: String
+    public var fileExtension: String
     public var relativePath: String?
     public var externalPath: String?
+    public var bookmarkBase64: String?
+    public var volumeName: String?
+    public var volumeKind: VolumeKind
+    public var networkServerURL: String?
+    public var fileSizeBytes: Int64?
+    public var addedAt: Date
 
     public init(
         id: UUID = UUID(),
-        kind: String,
+        kind: AttachmentKind = .document,
+        storageMode: AttachmentStorageMode = .linked,
         displayName: String,
+        fileExtension: String = "",
         relativePath: String? = nil,
-        externalPath: String? = nil
+        externalPath: String? = nil,
+        bookmarkBase64: String? = nil,
+        volumeName: String? = nil,
+        volumeKind: VolumeKind = .local,
+        networkServerURL: String? = nil,
+        fileSizeBytes: Int64? = nil,
+        addedAt: Date = Date()
     ) {
         self.id = id
         self.kind = kind
+        self.storageMode = storageMode
         self.displayName = displayName
+        self.fileExtension = fileExtension.isEmpty ? (displayName as NSString).pathExtension.lowercased() : fileExtension.lowercased()
         self.relativePath = relativePath
         self.externalPath = externalPath
+        self.bookmarkBase64 = bookmarkBase64
+        self.volumeName = volumeName
+        self.volumeKind = volumeKind
+        self.networkServerURL = networkServerURL
+        self.fileSizeBytes = fileSizeBytes
+        self.addedAt = addedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, storageMode, displayName, fileExtension, relativePath, externalPath
+        case bookmarkBase64, volumeName, volumeKind, networkServerURL, fileSizeBytes, addedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        if let rawKind = try c.decodeIfPresent(String.self, forKey: .kind),
+           let parsed = AttachmentKind(rawValue: rawKind) {
+            kind = parsed
+        } else {
+            kind = .document
+        }
+        relativePath = try c.decodeIfPresent(String.self, forKey: .relativePath)
+        externalPath = try c.decodeIfPresent(String.self, forKey: .externalPath)
+        storageMode = try c.decodeIfPresent(AttachmentStorageMode.self, forKey: .storageMode) ?? (relativePath != nil ? .embedded : .linked)
+        let name = try c.decodeIfPresent(String.self, forKey: .displayName) ?? "Attachment"
+        displayName = name
+        let ext = try c.decodeIfPresent(String.self, forKey: .fileExtension) ?? ""
+        fileExtension = ext.isEmpty ? (name as NSString).pathExtension.lowercased() : ext.lowercased()
+        bookmarkBase64 = try c.decodeIfPresent(String.self, forKey: .bookmarkBase64)
+        volumeName = try c.decodeIfPresent(String.self, forKey: .volumeName)
+        volumeKind = try c.decodeIfPresent(VolumeKind.self, forKey: .volumeKind) ?? .local
+        networkServerURL = try c.decodeIfPresent(String.self, forKey: .networkServerURL)
+        fileSizeBytes = try c.decodeIfPresent(Int64.self, forKey: .fileSizeBytes)
+        addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
     }
 }
 
@@ -706,6 +777,9 @@ public struct MapRelationship: Codable, Equatable, Identifiable, Sendable {
     public var colorHex: String?
     public var isDashed: Bool
     public var arrowStyle: RelationshipArrowStyle
+    public var startAnchor: Point2D?
+    public var endAnchor: Point2D?
+    public var controlOffset: Point2D?
 
     public init(
         id: UUID = UUID(),
@@ -714,7 +788,10 @@ public struct MapRelationship: Codable, Equatable, Identifiable, Sendable {
         label: String? = nil,
         colorHex: String? = nil,
         isDashed: Bool = true,
-        arrowStyle: RelationshipArrowStyle = .end
+        arrowStyle: RelationshipArrowStyle = .end,
+        startAnchor: Point2D? = nil,
+        endAnchor: Point2D? = nil,
+        controlOffset: Point2D? = nil
     ) {
         self.id = id
         self.fromID = fromID
@@ -723,10 +800,14 @@ public struct MapRelationship: Codable, Equatable, Identifiable, Sendable {
         self.colorHex = colorHex
         self.isDashed = isDashed
         self.arrowStyle = arrowStyle
+        self.startAnchor = startAnchor
+        self.endAnchor = endAnchor
+        self.controlOffset = controlOffset
     }
 
     enum CodingKeys: String, CodingKey {
         case id, fromID, toID, label, colorHex, isDashed, arrowStyle
+        case startAnchor, endAnchor, controlOffset
     }
 
     public init(from decoder: Decoder) throws {
@@ -738,6 +819,13 @@ public struct MapRelationship: Codable, Equatable, Identifiable, Sendable {
         colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex)
         isDashed = try c.decodeIfPresent(Bool.self, forKey: .isDashed) ?? true
         arrowStyle = try c.decodeIfPresent(RelationshipArrowStyle.self, forKey: .arrowStyle) ?? .end
+        startAnchor = try c.decodeIfPresent(Point2D.self, forKey: .startAnchor)
+        endAnchor = try c.decodeIfPresent(Point2D.self, forKey: .endAnchor)
+        controlOffset = try c.decodeIfPresent(Point2D.self, forKey: .controlOffset)
+    }
+
+    public var hasCustomGeometry: Bool {
+        startAnchor != nil || endAnchor != nil || controlOffset != nil
     }
 }
 
