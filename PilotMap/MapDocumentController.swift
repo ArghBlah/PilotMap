@@ -709,6 +709,7 @@ final class MapDocumentController {
             }
         }
         guard !created.isEmpty else { return }
+        DocumentAvailabilityCache.shared.invalidate()
         performMutation(actionName: created.count == 1 ? "Attach File" : "Attach Files") { m in
             for att in created {
                 m.addAttachment(att, to: nodeID)
@@ -768,6 +769,7 @@ final class MapDocumentController {
         guard let packageURL else { return }
         do {
             let embedded = try DocumentLinkResolver.convertLinkedToEmbedded(attachment, packageURL: packageURL)
+            DocumentAvailabilityCache.shared.invalidate()
             performMutation(actionName: "Embed Linked File") { m in
                 m.updateAttachment(embedded, on: nodeID)
             }
@@ -788,6 +790,7 @@ final class MapDocumentController {
                 var updated = try DocumentLinkResolver.createAttachment(from: url, mode: .linked, packageURL: packageURL)
                 updated.id = attachment.id
                 updated.addedAt = attachment.addedAt
+                DocumentAvailabilityCache.shared.invalidate()
                 performMutation(actionName: "Relocate File Link") { m in
                     m.updateAttachment(updated, on: nodeID)
                 }
@@ -798,9 +801,16 @@ final class MapDocumentController {
     }
 
     func removeAttachment(_ attachment: TopicAttachment, from nodeID: UUID) {
+        DocumentAvailabilityCache.shared.invalidate()
         performMutation(actionName: "Remove Attachment") { m in
             m.removeAttachment(attachment.id, from: nodeID)
         }
+    }
+
+    func refreshDriveLinks() {
+        DocumentAvailabilityCache.shared.invalidate()
+        layoutVersion &+= 1
+        NotificationCenter.default.post(name: .pilotMapVolumeStatusDidChange, object: nil)
     }
 
     // MARK: - Icons & Images

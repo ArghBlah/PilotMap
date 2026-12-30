@@ -72,6 +72,7 @@ final class MindMapCanvasNSView: NSView {
 
     private var trackingArea: NSTrackingArea?
     private var thumbnailObserver: NSObjectProtocol?
+    private var volumeObserver: NSObjectProtocol?
     private var quickLookPreviewURL: URL?
 
     override var isFlipped: Bool { true }
@@ -81,6 +82,17 @@ final class MindMapCanvasNSView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         registerForDraggedTypes([.fileURL, .tiff, .png])
+        registerObservers()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+        registerForDraggedTypes([.fileURL, .tiff, .png])
+        registerObservers()
+    }
+
+    private func registerObservers() {
         thumbnailObserver = NotificationCenter.default.addObserver(
             forName: .pilotMapThumbnailDidLoad,
             object: nil,
@@ -88,14 +100,8 @@ final class MindMapCanvasNSView: NSView {
         ) { [weak self] _ in
             self?.needsDisplay = true
         }
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        wantsLayer = true
-        registerForDraggedTypes([.fileURL, .tiff, .png])
-        thumbnailObserver = NotificationCenter.default.addObserver(
-            forName: .pilotMapThumbnailDidLoad,
+        volumeObserver = NotificationCenter.default.addObserver(
+            forName: .pilotMapVolumeStatusDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -105,6 +111,9 @@ final class MindMapCanvasNSView: NSView {
 
     deinit {
         if let obs = thumbnailObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let obs = volumeObserver {
             NotificationCenter.default.removeObserver(obs)
         }
     }
@@ -330,7 +339,13 @@ final class MindMapCanvasNSView: NSView {
             return []
         }()
 
-        // 5. Render map via shared renderer
+        // 5. Render map via shared renderer (with viewport culling for large maps)
+        let visibleCanvasRect = CGRect(
+            x: (-bounds.width / 2 - pan.x) / max(zoom, 0.01),
+            y: (-bounds.height / 2 - pan.y) / max(zoom, 0.01),
+            width: bounds.width / max(zoom, 0.01),
+            height: bounds.height / max(zoom, 0.01)
+        )
         nodeHitZones = MapCanvasRenderer.draw(
             ctx: ctx,
             map: controller.map,
@@ -346,7 +361,8 @@ final class MindMapCanvasNSView: NSView {
             hoveredBadgeID: hoveredBadgeID,
             editingNodeID: controller.editingNodeID,
             dimmedIDs: draggingSet,
-            isExport: false
+            isExport: false,
+            visibleCanvasRect: visibleCanvasRect
         )
 
         // 6. Live relationship creation preview arrow

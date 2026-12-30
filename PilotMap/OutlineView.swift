@@ -145,6 +145,19 @@ struct OutlineView: View {
                     .frame(width: 16, height: 16)
             }
 
+            // Task completion toggle
+            if let task = row.node.task, !isEditing {
+                Button {
+                    controller.toggleTaskDone(for: row.id)
+                } label: {
+                    Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(task.isDone ? Color.green : branchColor)
+                }
+                .buttonStyle(.plain)
+                .help(task.isDone ? "Mark Not Done" : "Mark Done")
+            }
+
             // Title or inline TextField
             if isEditing {
                 TextField("Topic title", text: $draftText)
@@ -165,9 +178,34 @@ struct OutlineView: View {
             } else {
                 Text(row.node.title)
                     .font(.system(size: row.depth == 0 ? 15 : 13, weight: row.depth == 0 ? .bold : (row.depth == 1 ? .semibold : .regular)))
-                    .foregroundStyle(.primary)
+                    .strikethrough(row.node.task?.isDone == true)
+                    .foregroundStyle(row.node.task?.isDone == true ? .secondary : .primary)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // Subtle content indicators
+            if !isEditing {
+                let hasNotes = !(row.node.notesMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                HStack(spacing: 4) {
+                    if hasNotes {
+                        Image(systemName: "doc.text").help("Has notes")
+                    }
+                    if !row.node.attachments.isEmpty {
+                        Image(systemName: "paperclip").help("\(row.node.attachments.count) attached file(s)")
+                    }
+                    if !row.node.emails.isEmpty {
+                        Image(systemName: "envelope.fill").foregroundStyle(.indigo).help("\(row.node.emails.count) embedded email(s)")
+                    }
+                    if !row.node.mailFolders.isEmpty {
+                        Image(systemName: "folder.fill").foregroundStyle(.teal).help("\(row.node.mailFolders.count) linked mail folder(s)")
+                    }
+                    if !row.node.calendarEvents.isEmpty {
+                        Image(systemName: "calendar").foregroundStyle(.purple).help("\(row.node.calendarEvents.count) linked calendar event(s)")
+                    }
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
             }
 
             if row.node.isCollapsed && row.hiddenCount > 0 {

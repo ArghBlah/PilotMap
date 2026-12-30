@@ -717,4 +717,92 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertEqual(calHits.first?.matchField, "Calendar")
         XCTAssertEqual(calHits.first?.topicID, t3)
     }
+
+    // MARK: - v1.0.0 Tests (Milestone 5 Hardening)
+
+    func testLargeMapLayoutAndPersistencePerformance() throws {
+        var map = MindMapData.blank(title: "Stress Root")
+        var total = 1
+        let mainCount = 12
+        for m in 0..<mainCount {
+            let mainID = map.addChild(to: map.rootID, title: "Main \(m)")!
+            total += 1
+            for s in 0..<7 {
+                let subID = map.addChild(to: mainID, title: "Branch \(m).\(s)")!
+                total += 1
+                for leaf in 0..<6 {
+                    _ = map.addChild(to: subID, title: "Leaf \(m).\(s).\(leaf)")
+                    total += 1
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(total, 600)
+
+        for layoutKind in MapLayoutKind.allCases {
+            map.setLayout(layoutKind)
+            let result = LayoutEngine.computeLayout(for: map)
+            XCTAssertEqual(result.orderedNodes.count, total, "Expected all nodes laid out for \(layoutKind)")
+            for nl in result.orderedNodes {
+                XCTAssertTrue(nl.frame.width.isFinite && nl.frame.width > 0)
+                XCTAssertTrue(nl.frame.height.isFinite && nl.frame.height > 0)
+            }
+        }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapStress-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let pkgURL = tempDir.appendingPathComponent("Stress.pilotmap", isDirectory: true)
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.nodes.count, total)
+    }
+
+    func testOfflineVolumeMetadataAndMovedEmailPersistence() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapRecovery-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (pkgURL, created) = try MapPackageStore.createNewMap(named: "Recovery Map", in: tempDir)
+        var map = created
+        let topic = map.addChild(to: map.rootID, title: "Assets")!
+
+        let usbAtt = TopicAttachment(
+            kind: .document,
+            storageMode: .linked,
+            displayName: "Archive.xlsx",
+            externalPath: "/Volumes/MyUSB/Archive.xlsx",
+            volumeName: "MyUSB",
+            volumeKind: .usb
+        )
+        let smbAtt = TopicAttachment(
+            kind: .document,
+            storageMode: .linked,
+            displayName: "SharedBudget.docx",
+            externalPath: "/Volumes/HomeNAS/SharedBudget.docx",
+            volumeName: "HomeNAS",
+            volumeKind: .network,
+            networkServerURL: "smb://nas.local/share"
+        )
+        let movedEmail = EmbeddedEmailRef(
+            conversationKey: "me@example.com|old-thread",
+            account: "me@example.com",
+            subject: "Moved IMAP Message",
+            fromName: "Bob",
+            messageIDHeader: "<moved-42@example.com>"
+        )
+
+        map.addAttachment(usbAtt, to: topic)
+        map.addAttachment(smbAtt, to: topic)
+        map.addEmail(movedEmail, to: topic)
+        try MapPackageStore.save(map, to: pkgURL)
+
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        let node = try XCTUnwrap(reloaded.nodes[topic])
+        XCTAssertEqual(node.attachments.count, 2)
+        XCTAssertEqual(node.attachments[0].volumeKind, .usb)
+        XCTAssertEqual(node.attachments[0].volumeName, "MyUSB")
+        XCTAssertEqual(node.attachments[1].volumeKind, .network)
+        XCTAssertEqual(node.attachments[1].networkServerURL, "smb://nas.local/share")
+        XCTAssertEqual(node.emails.first?.messageIDHeader, "<moved-42@example.com>")
+    }
 }

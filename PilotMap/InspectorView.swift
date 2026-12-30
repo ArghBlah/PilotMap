@@ -583,9 +583,25 @@ private struct FilesInspectorTab: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
             } else {
-                Text("Tip: Click a thumbnail on the map and press Space for Quick Look.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                let anyOffline = node.attachments.contains {
+                    !DocumentAvailabilityCache.shared.availability(for: $0, packageURL: controller.packageURL).isAvailable
+                }
+                HStack {
+                    Text("Tip: Click a thumbnail on the map & press Space for Quick Look.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    if anyOffline {
+                        Spacer()
+                        Button {
+                            controller.refreshDriveLinks()
+                        } label: {
+                            Label("Refresh Drives", systemImage: "arrow.clockwise")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
                 ForEach(node.attachments) { att in
                     attachmentCard(att)
                 }

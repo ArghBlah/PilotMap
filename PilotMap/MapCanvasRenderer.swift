@@ -57,22 +57,34 @@ final class MapCanvasRenderer {
         hoveredBadgeID: UUID? = nil,
         editingNodeID: UUID? = nil,
         dimmedIDs: Set<UUID> = [],
-        isExport: Bool = false
+        isExport: Bool = false,
+        visibleCanvasRect: CGRect? = nil
     ) -> [UUID: NodeHitZones] {
         var hitZones: [UUID: NodeHitZones] = [:]
+        let cullRect = (!isExport ? visibleCanvasRect?.insetBy(dx: -160, dy: -160) : nil)
 
         // 1. Boundaries (behind edges & nodes)
         for bl in layout.boundaries {
+            if let cullRect, !bl.frame.cgRect.intersects(cullRect) { continue }
             drawBoundary(ctx: ctx, bl: bl, colors: colors)
         }
 
         // 2. Branch edges
         for edge in layout.edges {
+            if let cullRect {
+                let minX = min(min(edge.from.x, edge.to.x), min(edge.control1.x, edge.control2.x))
+                let maxX = max(max(edge.from.x, edge.to.x), max(edge.control1.x, edge.control2.x))
+                let minY = min(min(edge.from.y, edge.to.y), min(edge.control1.y, edge.control2.y))
+                let maxY = max(max(edge.from.y, edge.to.y), max(edge.control1.y, edge.control2.y))
+                let edgeBox = CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, maxY - minY))
+                if !edgeBox.intersects(cullRect) { continue }
+            }
             drawEdge(ctx: ctx, edge: edge, colors: colors)
         }
 
         // 3. Nodes
         for nl in layout.orderedNodes {
+            if let cullRect, !nl.frame.cgRect.intersects(cullRect) { continue }
             guard let node = map.nodes[nl.id] else { continue }
             let dimmed = dimmedIDs.contains(nl.id)
             if dimmed { ctx.saveGState(); ctx.setAlpha(0.32) }
@@ -535,8 +547,7 @@ final class MapCanvasRenderer {
                 let visible = Array(node.attachments.prefix(4))
                 for att in visible {
                     let tr = CGRect(x: tx, y: stripY, width: thumbSize, height: thumbSize)
-                    let resolved = DocumentLinkResolver.resolve(att, packageURL: packageURL)
-                    let avail = resolved.availability
+                    let avail = DocumentAvailabilityCache.shared.availability(for: att, packageURL: packageURL)
                     let isSelected = (selectedAttachmentID == att.id)
                     let clip = CGPath(roundedRect: tr, cornerWidth: 6, cornerHeight: 6, transform: nil)
 

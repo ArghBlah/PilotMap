@@ -4,15 +4,44 @@ import PilotMapCore
 
 final class PilotMapAppDelegate: NSObject, NSApplicationDelegate {
     weak var library: LibraryManager?
+    private var pendingURLs: [URL] = []
+    private var lastHandledURL: (url: URL, at: Date)?
+
+    @MainActor
+    func attach(library: LibraryManager) {
+        self.library = library
+        if !pendingURLs.isEmpty {
+            let queued = pendingURLs
+            pendingURLs.removeAll()
+            for url in queued {
+                handleIncoming(url: url)
+            }
+        }
+    }
+
+    @MainActor
+    func handleIncoming(url: URL) {
+        if let last = lastHandledURL,
+           last.url == url,
+           Date().timeIntervalSince(last.at) < 0.5 {
+            return
+        }
+        guard let library else {
+            pendingURLs.append(url)
+            return
+        }
+        lastHandledURL = (url, Date())
+        if url.scheme?.lowercased() == "pilotmap" {
+            library.handleDeepLink(url)
+        } else if url.pathExtension.lowercased() == MapPackageStore.fileExtension {
+            library.openMap(at: url)
+        }
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         Task { @MainActor [weak self] in
             for url in urls {
-                if url.scheme?.lowercased() == "pilotmap" {
-                    self?.library?.handleDeepLink(url)
-                } else if url.pathExtension.lowercased() == MapPackageStore.fileExtension {
-                    self?.library?.openMap(at: url)
-                }
+                self?.handleIncoming(url: url)
             }
         }
     }
@@ -45,13 +74,9 @@ struct PilotMapApp: App {
         WindowGroup {
             ContentView(library: library)
                 .frame(minWidth: 880, minHeight: 540)
-                .onAppear { appDelegate.library = library }
+                .onAppear { appDelegate.attach(library: library) }
                 .onOpenURL { url in
-                    if url.scheme?.lowercased() == "pilotmap" {
-                        library.handleDeepLink(url)
-                    } else if url.pathExtension.lowercased() == MapPackageStore.fileExtension {
-                        library.openMap(at: url)
-                    }
+                    appDelegate.handleIncoming(url: url)
                 }
         }
         .defaultSize(width: 1320, height: 820)

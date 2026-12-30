@@ -256,3 +256,56 @@ enum DocumentLinkResolver {
         isEditableTextExtension(ext) || isEditableRTFExtension(ext) || isEditableCSVExtension(ext) || isDocxExtension(ext) || isXlsxExtension(ext)
     }
 }
+
+extension Notification.Name {
+    static let pilotMapVolumeStatusDidChange = Notification.Name("PilotMapVolumeStatusDidChange")
+}
+
+/// Short-lived cache for attachment availability checks so canvas pan/zoom doesn't resolve
+/// macOS bookmarks synchronously on every frame, while reacting immediately to drive mounts/unmounts.
+@MainActor
+final class DocumentAvailabilityCache {
+    static let shared = DocumentAvailabilityCache()
+
+    private struct Entry {
+        let availability: DocumentAvailability
+        let checkedAt: Date
+    }
+
+    private var cache: [String: Entry] = [:]
+    private let ttl: TimeInterval = 5.0
+    private var mountObserver: NSObjectProtocol?
+    private var unmountObserver: NSObjectProtocol?
+
+    private init() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        mountObserver = wsCenter.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.invalidate()
+                NotificationCenter.default.post(name: .pilotMapVolumeStatusDidChange, object: nil)
+            }
+        }
+        unmountObserver = wsCenter.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.invalidate()
+                NotificationCenter.default.post(name: .pilotMapVolumeStatusDidChange, object: nil)
+            }
+        }
+    }
+
+    func availability(for attachment: TopicAttachment, packageURL: URL?) -> DocumentAvailability {
+        let key = "\(attachment.id)|\(packageURL?.path ?? "")|\(attachment.storageMode.rawValue)|\(attachment.externalPath ?? "")|\(attachment.relativePath ?? "")"
+        let now = Date()
+        if let entry = cache[key], now.timeIntervalSince(entry.checkedAt) < ttl {
+            return entry.availability
+        }
+        let result = DocumentLinkResolver.resolve(attachment, packageURL: packageURL).availability
+        if cache.count > 500 { cache.removeAll() }
+        cache[key] = Entry(availability: result, checkedAt: now)
+        return result
+    }
+
+    func invalidate() {
+        cache.removeAll()
+    }
+}

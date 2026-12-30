@@ -116,11 +116,23 @@ final class LibraryManager {
     func handleDeepLink(_ url: URL) {
         guard url.scheme?.lowercased() == "pilotmap",
               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if let mainWin = NSApp.windows.first(where: { $0.canBecomeMain }) {
+            mainWin.makeKeyAndOrderFront(nil)
+        }
         let items = comps.queryItems ?? []
         let mapID = items.first(where: { $0.name == "map" })?.value.flatMap(UUID.init(uuidString:))
         let topicID = items.first(where: { $0.name == "topic" })?.value.flatMap(UUID.init(uuidString:))
         if let mapID, let topicID {
             openMapAndSelectTopic(mapID: mapID, topicID: topicID)
+        } else if let mapID {
+            if document.map.id == mapID {
+                document.focusTopic(document.map.rootID)
+            } else if let entry = entries.first(where: { $0.meta.id == mapID }) {
+                openMap(at: entry.url)
+            } else {
+                lastError = "Could not find the linked map in your library."
+            }
         } else if let topicID {
             document.focusTopic(topicID)
         }
