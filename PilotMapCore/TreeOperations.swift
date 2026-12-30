@@ -186,6 +186,16 @@ extension MindMapData {
         for i in summaries.indices {
             summaries[i].childIDs.removeAll { toRemove.contains($0) }
         }
+        // Clean up dangling task dependencies pointing at removed nodes
+        for key in Array(nodes.keys) {
+            if var t = nodes[key]?.task, !t.dependencies.isEmpty {
+                let before = t.dependencies.count
+                t.dependencies.removeAll { toRemove.contains($0.predecessorID) }
+                if t.dependencies.count != before {
+                    nodes[key]?.task = t
+                }
+            }
+        }
         modifiedAt = Date()
 
         if let next = nextSelection, nodes[next] != nil {
@@ -1231,5 +1241,133 @@ extension MindMapData {
             nodes[nodeID] = node
         }
         modifiedAt = Date()
+    }
+
+    // MARK: - Phase L3: Task Dependencies, Resources, Project Settings & Auto-Schedule
+
+    @discardableResult
+    public mutating func addDependency(_ dependency: TaskDependency, to successorID: UUID) -> Bool {
+        guard var succ = nodes[successorID],
+              nodes[dependency.predecessorID] != nil,
+              !ProjectPlanningEngine.wouldCreateCycle(predecessorID: dependency.predecessorID, successorID: successorID, in: self) else {
+            return false
+        }
+        var task = succ.task ?? TaskInfo()
+        if task.dependencies.contains(where: { $0.predecessorID == dependency.predecessorID && $0.type == dependency.type }) {
+            return false
+        }
+        task.dependencies.append(dependency)
+        succ.task = task
+        nodes[successorID] = succ
+        modifiedAt = Date()
+        return true
+    }
+
+    public mutating func removeDependency(_ dependencyID: UUID, from nodeID: UUID) {
+        guard var node = nodes[nodeID], var task = node.task else { return }
+        let before = task.dependencies.count
+        task.dependencies.removeAll { $0.id == dependencyID }
+        if task.dependencies.count != before {
+            node.task = task
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
+    public mutating func addProjectResource(_ resource: ProjectResource) {
+        projectResources.append(resource)
+        modifiedAt = Date()
+    }
+
+    public mutating func updateProjectResource(_ resource: ProjectResource) {
+        guard let idx = projectResources.firstIndex(where: { $0.id == resource.id }) else { return }
+        projectResources[idx] = resource
+        modifiedAt = Date()
+    }
+
+    public mutating func removeProjectResource(id: UUID) {
+        let before = projectResources.count
+        projectResources.removeAll { $0.id == id }
+        if projectResources.count != before { modifiedAt = Date() }
+    }
+
+    public mutating func updateProjectSettings(_ settings: ProjectSettings) {
+        guard projectSettings != settings else { return }
+        projectSettings = settings
+        modifiedAt = Date()
+    }
+
+    /// Shifts successor tasks forward topologically so all predecessor constraints (FS/SS/FF/SF + lag) are satisfied.
+    @discardableResult
+    public mutating func autoScheduleTasks(calendar: Calendar = .current) -> Int {
+        let plan = ProjectPlanningEngine.analyze(map: self, calendar: calendar)
+        let leafIDs = Set(plan.tasksByNode.values.filter { !$0.isRollupParent }.map(\.nodeID))
+        let topo = ProjectPlanningEngine.topologicalTaskOrder(leafIDs: leafIDs, map: self)
+
+        var startMap: [UUID: Date] = [:]
+        var endMap: [UUID: Date] = [:]
+        var durMap: [UUID: Int] = [:]
+        var milestoneSet = Set<UUID>()
+
+        for id in topo {
+            guard let m = plan.tasksByNode[id] else { continue }
+            if m.isMilestone { milestoneSet.insert(id) }
+            durMap[id] = m.isMilestone ? 0 : max(1, Int(m.effectiveDurationDays.rounded()))
+            if let s = m.effectiveStart, let e = m.effectiveEnd {
+                startMap[id] = ProjectPlanningEngine.startOfDay(s, calendar: calendar)
+                endMap[id] = ProjectPlanningEngine.startOfDay(e, calendar: calendar)
+            }
+        }
+
+        var changedCount = 0
+        for succ in topo {
+            guard let deps = nodes[succ]?.task?.dependencies, !deps.isEmpty else { continue }
+            let dur = durMap[succ] ?? 1
+            let isMile = milestoneSet.contains(succ)
+            var requiredStart = startMap[succ]
+
+            for dep in deps where leafIDs.contains(dep.predecessorID) {
+                guard let ps = startMap[dep.predecessorID], let pe = endMap[dep.predecessorID] else { continue }
+                let predIsMile = milestoneSet.contains(dep.predecessorID)
+                let predFinishExcl = predIsMile ? pe : ProjectPlanningEngine.addDays(1, to: pe, calendar: calendar)
+                let lag = dep.lagDays
+                let candidateStart: Date
+                switch dep.type {
+                case .finishToStart:
+                    candidateStart = ProjectPlanningEngine.addDays(lag, to: predFinishExcl, calendar: calendar)
+                case .startToStart:
+                    candidateStart = ProjectPlanningEngine.addDays(lag, to: ps, calendar: calendar)
+                case .finishToFinish:
+                    let reqFinishExcl = ProjectPlanningEngine.addDays(lag, to: predFinishExcl, calendar: calendar)
+                    candidateStart = ProjectPlanningEngine.addDays(isMile ? 0 : -dur, to: reqFinishExcl, calendar: calendar)
+                case .startToFinish:
+                    let reqFinishExcl = ProjectPlanningEngine.addDays(lag, to: ps, calendar: calendar)
+                    candidateStart = ProjectPlanningEngine.addDays(isMile ? 0 : -dur, to: reqFinishExcl, calendar: calendar)
+                }
+                if let cur = requiredStart {
+                    if candidateStart > cur { requiredStart = candidateStart }
+                } else {
+                    requiredStart = candidateStart
+                }
+            }
+
+            guard let finalStart = requiredStart else { continue }
+            let oldStart = startMap[succ]
+            if oldStart == nil || finalStart > oldStart! {
+                let finalEnd = isMile ? finalStart : ProjectPlanningEngine.addDays(dur - 1, to: finalStart, calendar: calendar)
+                startMap[succ] = finalStart
+                endMap[succ] = finalEnd
+                if var node = nodes[succ], var task = node.task {
+                    task.startDate = finalStart
+                    task.dueDate = finalEnd
+                    task.durationDays = isMile ? 0 : Double(dur)
+                    node.task = task
+                    nodes[succ] = node
+                    changedCount += 1
+                }
+            }
+        }
+        if changedCount > 0 { modifiedAt = Date() }
+        return changedCount
     }
 }

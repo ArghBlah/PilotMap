@@ -12,6 +12,7 @@
 		0754730BE4773BCE7F536FA7 /* TreeOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE125E62F4F602D2B6E496A /* TreeOperations.swift */; };
 		08FB123EFFC566EBD1C2791A /* SVGExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE202F9806C8CDED4B22D29C /* SVGExporter.swift */; };
 		0E6B8D2C23A7F60E5AD893CE /* PilotMailBridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C720A13E6365F9565CC1F21D /* PilotMailBridgeClient.swift */; };
+		1CE4329BADA3B47EDE586682 /* GanttChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7906413063196DC86957E71E /* GanttChartView.swift */; };
 		1E68326E92CE6C9AF97BFBED /* LibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */; };
 		1FF7CB85A695AC80F82425D4 /* MapTemplateLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27875C331402848AE0770F1 /* MapTemplateLibrary.swift */; };
 		21EC478157C85D56086F35F3 /* MapCanvasRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B6921CAD4A944218A4705 /* MapCanvasRenderer.swift */; };
@@ -21,6 +22,7 @@
 		36A7C9AB279A32A8AFE92FA0 /* DocumentLinkResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0FDEAA55C1B5E1F01CD4622 /* DocumentLinkResolver.swift */; };
 		402B9B021F5309838AA67A77 /* TopicTextMeasurer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */; };
 		48571CA30D4EC2192A872534 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDCC0DA1D6F521435D977DB /* InspectorView.swift */; };
+		4B920E9DFE0C514B374312F6 /* ProjectPlanningEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA0169A4CDDECE353B74A20 /* ProjectPlanningEngine.swift */; };
 		4D82885FE32A1725DDBF2BF0 /* GlobalSearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0661726CA002648C77BBA0A5 /* GlobalSearchSheet.swift */; };
 		50418B3B7A396718BD8EBD7E /* PilotMapCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		575639C18DD9AC6A0BCA72C6 /* TemplatePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D407C174D946E907AC8920E9 /* TemplatePickerSheet.swift */; };
@@ -41,6 +43,7 @@
 		9E031964F597F8751A129A6A /* MapThemePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F08C1AD8446995797FBB6DA /* MapThemePalette.swift */; };
 		A18569F6E346D40E71683C53 /* InlineTopicEditorOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */; };
 		A2B163FC0D397FF4B8865D30 /* PropertiesInspectorTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A3E8A603688F2CF32B8D959 /* PropertiesInspectorTab.swift */; };
+		A9DF645FD41B3F349BDB5ED1 /* ProjectResourcesBudgetSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8657EE1279C00E53BDB1E69 /* ProjectResourcesBudgetSheet.swift */; };
 		AB966270896D7401BB89B5EE /* ThemeEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28029343336242E9A1502B39 /* ThemeEditorSheet.swift */; };
 		AC8470C4A466FF7DF0EB3BA9 /* MapModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E460D5A4C99D08660140A4D4 /* MapModels.swift */; };
 		AFBCA5B6841ADA8FC69A21DE /* UndoHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E2A1216CB03862AA88DF185 /* UndoHistory.swift */; };
@@ -121,6 +124,7 @@
 		721CA6EE3E81E32407100EF3 /* MailFolderBrowserSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailFolderBrowserSheet.swift; sourceTree = "<group>"; };
 		72ECFECA797E0A016AC50AAE /* PilotMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PilotMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7508B763261BB4766758812C /* AttachmentThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentThumbnailCache.swift; sourceTree = "<group>"; };
+		7906413063196DC86957E71E /* GanttChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GanttChartView.swift; sourceTree = "<group>"; };
 		7A8DDDF018B1E474BCA88DEE /* OfficeDocumentCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeDocumentCodec.swift; sourceTree = "<group>"; };
 		8BD14C59C2C4BD873627878D /* IconTagBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconTagBoardView.swift; sourceTree = "<group>"; };
 		8E22A34AF2964408F915C7E6 /* PilotMailPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMailPickerSheet.swift; sourceTree = "<group>"; };
@@ -129,6 +133,7 @@
 		99D2891F882CD8EB56769FDA /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		9B3282CA894989528113AA68 /* OutlineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineView.swift; sourceTree = "<group>"; };
 		9F765B721E13761514FC1463 /* AttachFilePromptSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachFilePromptSheet.swift; sourceTree = "<group>"; };
+		9FA0169A4CDDECE353B74A20 /* ProjectPlanningEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectPlanningEngine.swift; sourceTree = "<group>"; };
 		A0FDEAA55C1B5E1F01CD4622 /* DocumentLinkResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentLinkResolver.swift; sourceTree = "<group>"; };
 		A243D7B880C37C79F7BD1DE9 /* FormulaEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormulaEngine.swift; sourceTree = "<group>"; };
 		A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineTopicEditorOverlay.swift; sourceTree = "<group>"; };
@@ -140,6 +145,7 @@
 		C720A13E6365F9565CC1F21D /* PilotMailBridgeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMailBridgeClient.swift; sourceTree = "<group>"; };
 		D407C174D946E907AC8920E9 /* TemplatePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatePickerSheet.swift; sourceTree = "<group>"; };
 		D43B3E094847820CCA23EBC3 /* LayoutEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEngine.swift; sourceTree = "<group>"; };
+		D8657EE1279C00E53BDB1E69 /* ProjectResourcesBudgetSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectResourcesBudgetSheet.swift; sourceTree = "<group>"; };
 		DA4AEAC9260B9C25002D0A6E /* VectorIconDrawer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorIconDrawer.swift; sourceTree = "<group>"; };
 		DAB02E778271E2B0EFA374B2 /* TodoEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoEditorSheet.swift; sourceTree = "<group>"; };
 		DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryManager.swift; sourceTree = "<group>"; };
@@ -181,6 +187,7 @@
 				FC3645EAB3B8F0C4271985C2 /* DocumentWorkbenchSheet.swift */,
 				34AA21617CF4E3B27E1C775D /* DropdownPicker.swift */,
 				F1626372AB645A79CCD52446 /* EmailReaderSheet.swift */,
+				7906413063196DC86957E71E /* GanttChartView.swift */,
 				0661726CA002648C77BBA0A5 /* GlobalSearchSheet.swift */,
 				8BD14C59C2C4BD873627878D /* IconTagBoardView.swift */,
 				A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */,
@@ -198,6 +205,7 @@
 				8E22A34AF2964408F915C7E6 /* PilotMailPickerSheet.swift */,
 				4120CC10A8C652AC16279D89 /* PilotMapApp.swift */,
 				97D54A7D1FAFC6698C4452B1 /* PowerFilterView.swift */,
+				D8657EE1279C00E53BDB1E69 /* ProjectResourcesBudgetSheet.swift */,
 				5A3E8A603688F2CF32B8D959 /* PropertiesInspectorTab.swift */,
 				5794086A193B82A721A48B54 /* SmartRulesSheet.swift */,
 				D407C174D946E907AC8920E9 /* TemplatePickerSheet.swift */,
@@ -241,6 +249,7 @@
 				99671D12950CE14FF3720F66 /* MapPackageStore.swift */,
 				E27875C331402848AE0770F1 /* MapTemplateLibrary.swift */,
 				7A8DDDF018B1E474BCA88DEE /* OfficeDocumentCodec.swift */,
+				9FA0169A4CDDECE353B74A20 /* ProjectPlanningEngine.swift */,
 				310A9DEFA8FF699F5CEEBF90 /* SmartRulesEngine.swift */,
 				BE202F9806C8CDED4B22D29C /* SVGExporter.swift */,
 				0CE125E62F4F602D2B6E496A /* TreeOperations.swift */,
@@ -373,6 +382,7 @@
 				E02C3F0DB4E976A1CE93EC9B /* DocumentWorkbenchSheet.swift in Sources */,
 				2B472453BD6009DDAAB376F0 /* DropdownPicker.swift in Sources */,
 				8B68BADFB72EC441DCEC6C71 /* EmailReaderSheet.swift in Sources */,
+				1CE4329BADA3B47EDE586682 /* GanttChartView.swift in Sources */,
 				4D82885FE32A1725DDBF2BF0 /* GlobalSearchSheet.swift in Sources */,
 				AFFBCE023106462C95079598 /* IconTagBoardView.swift in Sources */,
 				A18569F6E346D40E71683C53 /* InlineTopicEditorOverlay.swift in Sources */,
@@ -390,6 +400,7 @@
 				BABBABAC54AA9C9516CC5A21 /* PilotMailPickerSheet.swift in Sources */,
 				9B7287301DB2F1158CFD24DC /* PilotMapApp.swift in Sources */,
 				E05BC465DFA80FF545E2EB97 /* PowerFilterView.swift in Sources */,
+				A9DF645FD41B3F349BDB5ED1 /* ProjectResourcesBudgetSheet.swift in Sources */,
 				A2B163FC0D397FF4B8865D30 /* PropertiesInspectorTab.swift in Sources */,
 				77DB12D310D76CE44021FB4D /* SmartRulesSheet.swift in Sources */,
 				575639C18DD9AC6A0BCA72C6 /* TemplatePickerSheet.swift in Sources */,
@@ -413,6 +424,7 @@
 				86F548D734905D8FC0A27AC4 /* MapPackageStore.swift in Sources */,
 				1FF7CB85A695AC80F82425D4 /* MapTemplateLibrary.swift in Sources */,
 				EF65D211A8993F3BFE6BC113 /* OfficeDocumentCodec.swift in Sources */,
+				4B920E9DFE0C514B374312F6 /* ProjectPlanningEngine.swift in Sources */,
 				08FB123EFFC566EBD1C2791A /* SVGExporter.swift in Sources */,
 				E831C6CF9385E4E0D5B21202 /* SmartRulesEngine.swift in Sources */,
 				0754730BE4773BCE7F536FA7 /* TreeOperations.swift in Sources */,

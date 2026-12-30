@@ -190,6 +190,16 @@ struct PilotMapApp: App {
                     doc.showSmartRulesSheet = true
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Resources & Budget…") {
+                    doc.showProjectResourcesSheet = true
+                }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                Button("Auto-Schedule Dependencies") {
+                    doc.autoScheduleTasks()
+                }
+                Button(doc.map.projectSettings.highlightCriticalPath ? "Hide Critical Path" : "Highlight Critical Path") {
+                    doc.toggleCriticalPathHighlight()
+                }
                 Button("Embed Image…") { doc.attachImagePanel() }
                 Divider()
                 Button("Collapse / Expand Branch") { doc.toggleCollapse() }
@@ -238,6 +248,10 @@ struct PilotMapApp: App {
                     doc.sidebarMode = (doc.sidebarMode == .index) ? .maps : .index
                 }
                 .keyboardShortcut("m", modifiers: [.command, .option])
+                Button("Gantt Chart View") {
+                    doc.viewMode = .gantt
+                }
+                .keyboardShortcut("g", modifiers: [.command, .option])
                 Divider()
                 Button("Power Filter…") { doc.showFilterPopover = true }
                     .keyboardShortcut("f", modifiers: [.command, .option])

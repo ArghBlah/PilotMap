@@ -56,6 +56,7 @@ struct MapIndexSidebarView: View {
             Divider()
 
             List {
+                projectOverviewSection
                 iconsSection
                 tagsSection
                 propertiesSection
@@ -71,6 +72,49 @@ struct MapIndexSidebarView: View {
     }
 
     // MARK: - Sections
+
+    @ViewBuilder
+    private var projectOverviewSection: some View {
+        let plan = controller.projectPlan
+        if !plan.orderedTaskNodeIDs.isEmpty || !controller.map.projectResources.isEmpty {
+            Section("Project") {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("\(Int(plan.overallProgress.rounded()))% complete")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                        Spacer()
+                        if plan.milestoneCount > 0 {
+                            Label("\(plan.completedMilestoneCount)/\(plan.milestoneCount)", systemImage: "diamond.fill")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        if !plan.criticalPathNodeIDs.isEmpty {
+                            Label("\(plan.criticalPathNodeIDs.count) critical", systemImage: "flame.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                        }
+                        if plan.totalPlannedCost > 0 {
+                            Text(FormulaEngine.formatCurrency(plan.totalPlannedCost, symbol: controller.map.projectSettings.currencySymbol))
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.teal)
+                        }
+                    }
+                    Button {
+                        controller.viewMode = .gantt
+                    } label: {
+                        Label("Open Gantt Chart", systemImage: "chart.bar.xaxis")
+                            .font(.caption)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
 
     @ViewBuilder
     private var iconsSection: some View {
@@ -269,13 +313,14 @@ struct MapIndexSidebarView: View {
                 ForEach(taskNodes) { node in
                     if let task = node.task {
                         let isOverdue = !task.isDone && (task.dueDate.map { $0 < Date() } ?? false)
+                        let isCrit = controller.map.projectSettings.highlightCriticalPath && controller.projectPlan.criticalPathNodeIDs.contains(node.id)
                         HStack(spacing: 6) {
                             Button {
                                 controller.toggleTaskDone(for: node.id)
                             } label: {
-                                Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(task.isDone ? .green : (isOverdue ? .red : .secondary))
+                                Image(systemName: task.isMilestone ? "diamond.fill" : (task.isDone ? "checkmark.circle.fill" : "circle"))
+                                    .font(.system(size: task.isMilestone ? 10.5 : 12))
+                                    .foregroundStyle(task.isDone ? .green : (task.isMilestone ? .orange : (isOverdue || isCrit ? .red : .secondary)))
                             }
                             .buttonStyle(.plain)
                             Button {
@@ -289,6 +334,11 @@ struct MapIndexSidebarView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.plain)
+                            if isCrit && !task.isDone {
+                                Image(systemName: "flame.fill")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.red)
+                            }
                         }
                     }
                 }

@@ -95,6 +95,7 @@ final class MapCanvasRenderer {
         dimmedIDs: Set<UUID> = [],
         evaluation: MapEvaluationResult = .empty,
         smartRules: SmartRulesResult = .empty,
+        projectPlan: ProjectPlanResult = .empty,
         isExport: Bool = false,
         visibleCanvasRect: CGRect? = nil
     ) -> [UUID: NodeHitZones] {
@@ -167,6 +168,7 @@ final class MapCanvasRenderer {
                 isBadgeHovered: !isExport && hoveredBadgeID == nl.id,
                 isEditing: !isExport && editingNodeID == nl.id,
                 evaluation: evaluation,
+                projectPlan: projectPlan,
                 isExport: isExport
             )
             hitZones[nl.id] = zones
@@ -395,6 +397,7 @@ final class MapCanvasRenderer {
         isBadgeHovered: Bool,
         isEditing: Bool,
         evaluation: MapEvaluationResult,
+        projectPlan: ProjectPlanResult,
         isExport: Bool
     ) -> NodeHitZones {
         var zones = NodeHitZones()
@@ -490,6 +493,16 @@ final class MapCanvasRenderer {
             ctx.strokePath()
         }
 
+        // Critical Path highlight ring (6.4)
+        if map.projectSettings.highlightCriticalPath && projectPlan.criticalPathNodeIDs.contains(nl.id) {
+            let cpRect = rect.insetBy(dx: -2.0, dy: -2.0)
+            let cpPath = makeShapePath(rect: cpRect, shape: shape == .underline ? .roundedRect : shape, isRoot: isRoot, isMain: isMain)
+            ctx.addPath(cpPath)
+            ctx.setStrokeColor(NSColor(hex: "#DC2626")!.withAlphaComponent(selected ? 0.65 : 0.92).cgColor)
+            ctx.setLineWidth(2.2)
+            ctx.strokePath()
+        }
+
         // Selection ring
         if selected {
             let ringRect = rect.insetBy(dx: -3.5, dy: -3.5)
@@ -557,13 +570,18 @@ final class MapCanvasRenderer {
             let hasTodo = node.task != nil
             let hasTags = !node.tags.isEmpty
             let visibleProps = node.properties.filter(\.showOnTopic)
+            let metrics = projectPlan.metrics(for: nl.id)
+            let hasExtraTaskMeta = node.task.map { t in
+                t.isMilestone || !t.assignees.isEmpty || (metrics?.totalPlannedCost ?? 0) > 0 || (metrics?.isCritical ?? false) || (metrics?.isRollupParent ?? false) || (t.progress ?? 0) > 0
+            } ?? false
+            let showRollupStrip = (node.task == nil && (metrics?.isRollupParent == true))
             let hasProps = !visibleProps.isEmpty
             let hasFooter = hasNotes || hasLinks
 
             let thumbStripH: CGFloat = hasFiles ? ((node.attachments.prefix(4).map { CGFloat($0.resolvedHeight) }.max() ?? 34) + 8) : 0
             let emailsH: CGFloat = hasEmails ? CGFloat(node.emails.count) * 44 : 0
             let foldersH: CGFloat = hasFolders ? ((node.mailFolders.map { CGFloat($0.resolvedIconSize) + 20 }.max() ?? 52) + 6) : 0
-            let todoH: CGFloat = hasTodo ? ((node.task?.dueDate != nil ? 46 : 30) + 6) : 0
+            let todoH: CGFloat = hasTodo ? (((node.task?.dueDate != nil ? 46 : 30) + (hasExtraTaskMeta ? 18 : 0)) + 6) : (showRollupStrip ? 26 : 0)
             let eventsH: CGFloat = hasEvents ? CGFloat(node.calendarEvents.count) * 52 : 0
             let tagsH: CGFloat = hasTags ? 22 : 0
             let propsH: CGFloat = hasProps ? (CGFloat(visibleProps.count) * 18 + 10) : 0
@@ -796,23 +814,37 @@ final class MapCanvasRenderer {
                 sectionY += maxFolderH + 6
             }
 
-            // 4. Cream To-Do Card (checkbox + headline left-aligned + optional deadline next line)
+            // 4. Cream To-Do Card (checkbox or milestone diamond + headline + deadline + optional Phase L3 meta/progress)
             if let task = node.task {
-                let cardH: CGFloat = task.dueDate != nil ? 46 : 30
+                let cardH: CGFloat = (task.dueDate != nil ? 46 : 30) + (hasExtraTaskMeta ? 18 : 0)
                 let tr = CGRect(x: contentRect.minX, y: sectionY, width: contentRect.width, height: cardH)
                 let isSelected = (selectedTopicItem == .todo(nodeID: nl.id))
                 let tp = CGPath(roundedRect: tr, cornerWidth: 7, cornerHeight: 7, transform: nil)
                 ctx.addPath(tp)
-                ctx.setFillColor(NSColor(hex: "#FBF3DC")!.cgColor)
+                ctx.setFillColor(NSColor(hex: task.isMilestone ? "#FEF3C7" : "#FBF3DC")!.cgColor)
                 ctx.fillPath()
                 ctx.addPath(tp)
-                ctx.setStrokeColor((isSelected ? NSColor.controlAccentColor : NSColor(hex: "#DECFA8")!).cgColor)
+                let strokeCol: NSColor = isSelected ? .controlAccentColor : (task.isMilestone ? NSColor(hex: "#D97706")! : NSColor(hex: "#DECFA8")!)
+                ctx.setStrokeColor(strokeCol.cgColor)
                 ctx.setLineWidth(isSelected ? 2.2 : 1.1)
                 ctx.strokePath()
 
                 let cbSize: CGFloat = 15
-                let cbRect = CGRect(x: tr.minX + 8, y: tr.minY + (task.dueDate != nil ? 8 : (cardH - cbSize) / 2), width: cbSize, height: cbSize)
-                drawTaskCheckbox(ctx: ctx, task: task, in: cbRect, accent: NSColor(hex: "#8A6D2F")!, isRoot: false)
+                let cbRect = CGRect(x: tr.minX + 8, y: tr.minY + ((task.dueDate != nil || hasExtraTaskMeta) ? 8 : (cardH - cbSize) / 2), width: cbSize, height: cbSize)
+                if task.isMilestone {
+                    // Gold/green diamond for Milestone (still clickable to toggle done)
+                    let dm = CGMutablePath()
+                    dm.move(to: CGPoint(x: cbRect.midX, y: cbRect.minY))
+                    dm.addLine(to: CGPoint(x: cbRect.maxX, y: cbRect.midY))
+                    dm.addLine(to: CGPoint(x: cbRect.midX, y: cbRect.maxY))
+                    dm.addLine(to: CGPoint(x: cbRect.minX, y: cbRect.midY))
+                    dm.closeSubpath()
+                    ctx.addPath(dm)
+                    ctx.setFillColor(NSColor(hex: task.isDone ? "#16A34A" : "#D97706")!.cgColor)
+                    ctx.fillPath()
+                } else {
+                    drawTaskCheckbox(ctx: ctx, task: task, in: cbRect, accent: NSColor(hex: "#8A6D2F")!, isRoot: false)
+                }
                 zones.taskCheckboxRect = cbRect.insetBy(dx: -4, dy: -4)
 
                 let textX = cbRect.maxX + 7
@@ -847,8 +879,76 @@ final class MapCanvasRenderer {
                     (dueStr as NSString).draw(in: CGRect(x: textX, y: cbRect.maxY + 3, width: max(20, tr.maxX - textX - 8), height: 14), withAttributes: dAttrs)
                 }
 
+                if hasExtraTaskMeta {
+                    let metaY = tr.maxY - 16
+                    var parts: [String] = []
+                    if task.isMilestone { parts.append("Milestone") }
+                    if let m = metrics, m.isCritical && map.projectSettings.highlightCriticalPath { parts.append("Critical") }
+                    if !task.assignees.isEmpty { parts.append(task.assignees.joined(separator: ", ")) }
+                    if let m = metrics, m.totalPlannedCost > 0 {
+                        parts.append(FormulaEngine.formatCurrency(m.totalPlannedCost, symbol: map.projectSettings.currencySymbol))
+                    }
+                    let metaText = parts.joined(separator: " · ")
+                    let mColor: NSColor = (metrics?.isOverBudget == true) ? .systemRed : NSColor(hex: "#5C4E32")!
+                    let mAttrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 9.2, weight: .medium),
+                        .foregroundColor: mColor,
+                        .paragraphStyle: para
+                    ]
+                    (metaText as NSString).draw(in: CGRect(x: tr.minX + 8, y: metaY, width: max(20, tr.width - 56), height: 12), withAttributes: mAttrs)
+
+                    // Thin progress bar on bottom-right of metadata row
+                    let barW: CGFloat = 40
+                    let barRect = CGRect(x: tr.maxX - barW - 8, y: metaY + 3, width: barW, height: 5)
+                    let bgP = CGPath(roundedRect: barRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
+                    ctx.addPath(bgP)
+                    ctx.setFillColor(NSColor.black.withAlphaComponent(0.12).cgColor)
+                    ctx.fillPath()
+                    let pct = CGFloat(max(0, min(100, metrics?.effectiveProgress ?? Double(task.progress ?? 0))) / 100.0)
+                    if pct > 0.01 {
+                        let fillRect = CGRect(x: barRect.minX, y: barRect.minY, width: max(4, barRect.width * pct), height: barRect.height)
+                        let fp = CGPath(roundedRect: fillRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
+                        ctx.addPath(fp)
+                        ctx.setFillColor((task.isDone ? NSColor.systemGreen : NSColor(hex: "#D97706")!).cgColor)
+                        ctx.fillPath()
+                    }
+                }
+
                 zones.todoCardRect = tr
                 sectionY += cardH + 6
+            } else if showRollupStrip, let m = metrics {
+                // Compact roll-up progress strip on parent topics with subtask trees
+                let rr = CGRect(x: contentRect.minX, y: sectionY + 1, width: contentRect.width, height: 20)
+                let rp = CGPath(roundedRect: rr, cornerWidth: 5, cornerHeight: 5, transform: nil)
+                ctx.addPath(rp)
+                ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.16) : (colors.isDark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.05))).cgColor)
+                ctx.fillPath()
+
+                let pct = Int(m.effectiveProgress.rounded())
+                var parts = ["\(m.completedChildTaskCount)/\(m.childTaskCount) done · \(pct)%"]
+                if m.totalPlannedCost > 0 {
+                    parts.append(FormulaEngine.formatCurrency(m.totalPlannedCost, symbol: map.projectSettings.currencySymbol))
+                }
+                let text = parts.joined(separator: " · ")
+                let rAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold),
+                    .foregroundColor: m.isOverBudget ? NSColor.systemRed : (isRoot ? NSColor.white : NSColor.secondaryLabelColor)
+                ]
+                (text as NSString).draw(in: CGRect(x: rr.minX + 6, y: rr.minY + 4, width: max(20, rr.width - 54), height: 13), withAttributes: rAttrs)
+
+                let barW: CGFloat = 38
+                let barRect = CGRect(x: rr.maxX - barW - 6, y: rr.midY - 2.5, width: barW, height: 5)
+                ctx.addPath(CGPath(roundedRect: barRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+                ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.25) : NSColor.black.withAlphaComponent(0.12)).cgColor)
+                ctx.fillPath()
+                let frac = CGFloat(max(0, min(100, m.effectiveProgress)) / 100.0)
+                if frac > 0.01 {
+                    let fr = CGRect(x: barRect.minX, y: barRect.minY, width: max(4, barRect.width * frac), height: barRect.height)
+                    ctx.addPath(CGPath(roundedRect: fr, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+                    ctx.setFillColor((m.effectiveIsDone ? NSColor.systemGreen : branchColor).cgColor)
+                    ctx.fillPath()
+                }
+                sectionY += 26
             }
 
             // 5. Distinct Calendar Event Cards (icon left + title + date/time next line, left-aligned)
@@ -1321,6 +1421,7 @@ final class MapCanvasRenderer {
         packageURL: URL?,
         evaluation: MapEvaluationResult = .empty,
         smartRules: SmartRulesResult = .empty,
+        projectPlan: ProjectPlanResult = .empty,
         to url: URL
     ) throws {
         let pad: CGFloat = 48
@@ -1343,7 +1444,7 @@ final class MapCanvasRenderer {
         let nsCtx = NSGraphicsContext(cgContext: pdfCtx, flipped: true)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = nsCtx
-        draw(ctx: pdfCtx, map: map, layout: layout, colors: colors, packageURL: packageURL, evaluation: evaluation, smartRules: smartRules, isExport: true)
+        draw(ctx: pdfCtx, map: map, layout: layout, colors: colors, packageURL: packageURL, evaluation: evaluation, smartRules: smartRules, projectPlan: projectPlan, isExport: true)
         NSGraphicsContext.restoreGraphicsState()
 
         pdfCtx.endPDFPage()
@@ -1359,6 +1460,7 @@ final class MapCanvasRenderer {
         transparentBackground: Bool = false,
         evaluation: MapEvaluationResult = .empty,
         smartRules: SmartRulesResult = .empty,
+        projectPlan: ProjectPlanResult = .empty,
         to url: URL
     ) throws {
         let pad: CGFloat = 48
@@ -1399,7 +1501,7 @@ final class MapCanvasRenderer {
         cg.translateBy(x: 0, y: logicalH)
         cg.scaleBy(x: 1, y: -1)
         cg.translateBy(x: pad - CGFloat(b.minX), y: pad - CGFloat(b.minY))
-        draw(ctx: cg, map: map, layout: layout, colors: colors, packageURL: packageURL, evaluation: evaluation, smartRules: smartRules, isExport: true)
+        draw(ctx: cg, map: map, layout: layout, colors: colors, packageURL: packageURL, evaluation: evaluation, smartRules: smartRules, projectPlan: projectPlan, isExport: true)
         NSGraphicsContext.restoreGraphicsState()
 
         guard let pngData = rep.representation(using: .png, properties: [:]) else {

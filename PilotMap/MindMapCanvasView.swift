@@ -377,6 +377,7 @@ final class MindMapCanvasNSView: NSView {
             dimmedIDs: draggingSet.union(controller.filterResult.dimmedIDs),
             evaluation: controller.propertyEvaluation,
             smartRules: controller.smartRulesResult,
+            projectPlan: controller.projectPlan,
             isExport: false,
             visibleCanvasRect: visibleCanvasRect
         )

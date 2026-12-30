@@ -7,6 +7,7 @@ public enum SVGExporter {
         theme: MapTheme,
         evaluation: MapEvaluationResult = .empty,
         smartRules: SmartRulesResult = .empty,
+        projectPlan: ProjectPlanResult = .empty,
         assetLoader: ((String) -> Data?)? = nil
     ) -> String {
         let pad = 48.0
@@ -87,8 +88,9 @@ public enum SVGExporter {
             let branchHex = map.effectiveBranchHex(of: nl.id, theme: theme)
             let shape = node.style?.shape ?? (isRoot ? .roundedRect : theme.defaultShape)
             let fill = node.style?.fillHex ?? (isRoot ? theme.rootFillHex : theme.nodeFillHex)
-            let stroke = node.style?.strokeHex ?? (isRoot ? fill : (isMain ? branchHex : theme.nodeBorderHex))
-            let strokeW = node.style?.borderWidth ?? (isMain ? 1.6 : 1.0)
+            let isCritical = map.projectSettings.highlightCriticalPath && projectPlan.criticalPathNodeIDs.contains(nl.id)
+            let stroke = isCritical ? "#DC2626" : (node.style?.strokeHex ?? (isRoot ? fill : (isMain ? branchHex : theme.nodeBorderHex)))
+            let strokeW = isCritical ? max(2.4, node.style?.borderWidth ?? 2.4) : (node.style?.borderWidth ?? (isMain ? 1.6 : 1.0))
             let textColor = node.style?.textHex ?? (isRoot ? theme.rootTextHex : theme.nodeTextHex)
             let fontSize = node.style?.fontSize ?? (isRoot ? 16.0 : (isMain ? 13.5 : 12.5))
             let fontWeight = (node.style?.isBold == true || isRoot) ? "700" : (isMain ? "600" : "400")

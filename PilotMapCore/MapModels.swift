@@ -660,6 +660,145 @@ public enum TopicIconCatalog {
     public static let categories: [String] = ["Priority", "Flags", "Symbols"]
 }
 
+// MARK: - Project Planning, Dependencies, Resources & Cost Models (Phase L3)
+
+public enum TaskDependencyType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case finishToStart
+    case startToStart
+    case finishToFinish
+    case startToFinish
+
+    public var id: String { rawValue }
+
+    public var shortCode: String {
+        switch self {
+        case .finishToStart: return "FS"
+        case .startToStart: return "SS"
+        case .finishToFinish: return "FF"
+        case .startToFinish: return "SF"
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .finishToStart: return "Finish → Start (FS)"
+        case .startToStart: return "Start → Start (SS)"
+        case .finishToFinish: return "Finish → Finish (FF)"
+        case .startToFinish: return "Start → Finish (SF)"
+        }
+    }
+}
+
+public struct TaskDependency: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var predecessorID: UUID
+    public var type: TaskDependencyType
+    public var lagDays: Int
+
+    public init(
+        id: UUID = UUID(),
+        predecessorID: UUID,
+        type: TaskDependencyType = .finishToStart,
+        lagDays: Int = 0
+    ) {
+        self.id = id
+        self.predecessorID = predecessorID
+        self.type = type
+        self.lagDays = lagDays
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, predecessorID, type, lagDays
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        predecessorID = try c.decode(UUID.self, forKey: .predecessorID)
+        type = try c.decodeIfPresent(TaskDependencyType.self, forKey: .type) ?? .finishToStart
+        lagDays = try c.decodeIfPresent(Int.self, forKey: .lagDays) ?? 0
+    }
+}
+
+public struct ProjectResource: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var role: String
+    public var hourlyRate: Double
+    public var dailyCapacityHours: Double
+    public var colorHex: String?
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        role: String = "",
+        hourlyRate: Double = 0,
+        dailyCapacityHours: Double = 8.0,
+        colorHex: String? = "#4F46E5"
+    ) {
+        self.id = id
+        self.name = name
+        self.role = role
+        self.hourlyRate = max(0, hourlyRate)
+        self.dailyCapacityHours = max(0.5, dailyCapacityHours)
+        self.colorHex = colorHex
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, role, hourlyRate, dailyCapacityHours, colorHex
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Resource"
+        role = try c.decodeIfPresent(String.self, forKey: .role) ?? ""
+        hourlyRate = max(0, try c.decodeIfPresent(Double.self, forKey: .hourlyRate) ?? 0)
+        dailyCapacityHours = max(0.5, try c.decodeIfPresent(Double.self, forKey: .dailyCapacityHours) ?? 8.0)
+        colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex)
+    }
+}
+
+public struct ProjectSettings: Codable, Equatable, Sendable {
+    public var currencySymbol: String
+    public var totalBudget: Double?
+    public var workHoursPerDay: Double
+    public var skipWeekends: Bool
+    public var autoRollupTasks: Bool
+    public var highlightCriticalPath: Bool
+
+    public init(
+        currencySymbol: String = "$",
+        totalBudget: Double? = nil,
+        workHoursPerDay: Double = 8.0,
+        skipWeekends: Bool = true,
+        autoRollupTasks: Bool = true,
+        highlightCriticalPath: Bool = true
+    ) {
+        self.currencySymbol = currencySymbol.isEmpty ? "$" : currencySymbol
+        self.totalBudget = totalBudget
+        self.workHoursPerDay = max(1.0, workHoursPerDay)
+        self.skipWeekends = skipWeekends
+        self.autoRollupTasks = autoRollupTasks
+        self.highlightCriticalPath = highlightCriticalPath
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case currencySymbol, totalBudget, workHoursPerDay, skipWeekends, autoRollupTasks, highlightCriticalPath
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let sym = try c.decodeIfPresent(String.self, forKey: .currencySymbol) ?? "$"
+        currencySymbol = sym.isEmpty ? "$" : sym
+        totalBudget = try c.decodeIfPresent(Double.self, forKey: .totalBudget)
+        workHoursPerDay = max(1.0, try c.decodeIfPresent(Double.self, forKey: .workHoursPerDay) ?? 8.0)
+        skipWeekends = try c.decodeIfPresent(Bool.self, forKey: .skipWeekends) ?? true
+        autoRollupTasks = try c.decodeIfPresent(Bool.self, forKey: .autoRollupTasks) ?? true
+        highlightCriticalPath = try c.decodeIfPresent(Bool.self, forKey: .highlightCriticalPath) ?? true
+    }
+}
+
 // MARK: - Tasks, Attachments, Links, Boundaries & Relationships
 
 public struct TaskInfo: Codable, Equatable, Sendable {
@@ -671,6 +810,15 @@ public struct TaskInfo: Codable, Equatable, Sendable {
     public var pilotMailTodoID: String?
     public var pilotMailTodoTitle: String?
     public var notes: String?
+    // Phase L3 fields (all defaulted for backward compatibility)
+    public var isMilestone: Bool
+    public var durationDays: Double?
+    public var effortHours: Double?
+    public var assignees: [String]
+    public var dependencies: [TaskDependency]
+    public var fixedCost: Double?
+    public var budget: Double?
+    public var actualCost: Double?
 
     public init(
         isDone: Bool = false,
@@ -680,7 +828,15 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         dueDate: Date? = nil,
         pilotMailTodoID: String? = nil,
         pilotMailTodoTitle: String? = nil,
-        notes: String? = nil
+        notes: String? = nil,
+        isMilestone: Bool = false,
+        durationDays: Double? = nil,
+        effortHours: Double? = nil,
+        assignees: [String] = [],
+        dependencies: [TaskDependency] = [],
+        fixedCost: Double? = nil,
+        budget: Double? = nil,
+        actualCost: Double? = nil
     ) {
         self.isDone = isDone
         self.priority = priority
@@ -690,6 +846,39 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         self.pilotMailTodoID = pilotMailTodoID
         self.pilotMailTodoTitle = pilotMailTodoTitle
         self.notes = notes
+        self.isMilestone = isMilestone
+        self.durationDays = durationDays
+        self.effortHours = effortHours
+        self.assignees = assignees
+        self.dependencies = dependencies
+        self.fixedCost = fixedCost
+        self.budget = budget
+        self.actualCost = actualCost
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case isDone, priority, progress, startDate, dueDate, pilotMailTodoID, pilotMailTodoTitle, notes
+        case isMilestone, durationDays, effortHours, assignees, dependencies, fixedCost, budget, actualCost
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isDone = try c.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
+        priority = try c.decodeIfPresent(Int.self, forKey: .priority)
+        progress = try c.decodeIfPresent(Int.self, forKey: .progress)
+        startDate = try c.decodeIfPresent(Date.self, forKey: .startDate)
+        dueDate = try c.decodeIfPresent(Date.self, forKey: .dueDate)
+        pilotMailTodoID = try c.decodeIfPresent(String.self, forKey: .pilotMailTodoID)
+        pilotMailTodoTitle = try c.decodeIfPresent(String.self, forKey: .pilotMailTodoTitle)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        isMilestone = try c.decodeIfPresent(Bool.self, forKey: .isMilestone) ?? false
+        durationDays = try c.decodeIfPresent(Double.self, forKey: .durationDays)
+        effortHours = try c.decodeIfPresent(Double.self, forKey: .effortHours)
+        assignees = try c.decodeIfPresent([String].self, forKey: .assignees) ?? []
+        dependencies = try c.decodeIfPresent([TaskDependency].self, forKey: .dependencies) ?? []
+        fixedCost = try c.decodeIfPresent(Double.self, forKey: .fixedCost)
+        budget = try c.decodeIfPresent(Double.self, forKey: .budget)
+        actualCost = try c.decodeIfPresent(Double.self, forKey: .actualCost)
     }
 }
 
@@ -1681,6 +1870,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
     public var summaries: [MapSummary]
     public var background: CanvasBackground?
     public var smartRules: [SmartRule]
+    public var projectResources: [ProjectResource]
+    public var projectSettings: ProjectSettings
 
     public init(
         schemaVersion: Int = MindMapData.currentSchemaVersion,
@@ -1698,7 +1889,9 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         floatingRootIDs: [UUID] = [],
         summaries: [MapSummary] = [],
         background: CanvasBackground? = nil,
-        smartRules: [SmartRule] = []
+        smartRules: [SmartRule] = [],
+        projectResources: [ProjectResource] = [],
+        projectSettings: ProjectSettings = ProjectSettings()
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -1716,12 +1909,14 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         self.summaries = summaries
         self.background = background
         self.smartRules = smartRules
+        self.projectResources = projectResources
+        self.projectSettings = projectSettings
     }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, createdAt, modifiedAt, layout, themeID, customTheme
         case rootID, nodes, boundaries, relationships, floatingRootIDs, summaries, background
-        case smartRules
+        case smartRules, projectResources, projectSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -1754,6 +1949,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         summaries = try c.decodeIfPresent([MapSummary].self, forKey: .summaries) ?? []
         background = try c.decodeIfPresent(CanvasBackground.self, forKey: .background)
         smartRules = try c.decodeIfPresent([SmartRule].self, forKey: .smartRules) ?? []
+        projectResources = try c.decodeIfPresent([ProjectResource].self, forKey: .projectResources) ?? []
+        projectSettings = try c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings) ?? ProjectSettings()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1779,6 +1976,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         try c.encode(summaries, forKey: .summaries)
         try c.encodeIfPresent(background, forKey: .background)
         try c.encode(smartRules, forKey: .smartRules)
+        try c.encode(projectResources, forKey: .projectResources)
+        try c.encode(projectSettings, forKey: .projectSettings)
     }
 
     // MARK: - Helpers

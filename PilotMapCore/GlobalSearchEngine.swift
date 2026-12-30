@@ -186,6 +186,30 @@ public enum GlobalSearchEngine {
                     matchField: "Property",
                     snippet: "\(prop.name): \(display)"
                 ))
+            } else if let assignee = node.task?.assignees.first(where: { $0.lowercased().contains(q) }) {
+                hits.append(SearchHit(
+                    id: "\(map.id)|\(id)|assignee|\(assignee)",
+                    mapID: map.id,
+                    mapTitle: map.title,
+                    packageURL: url,
+                    topicID: id,
+                    topicTitle: node.title,
+                    breadcrumb: crumb,
+                    matchField: "Assignee",
+                    snippet: assignee
+                ))
+            } else if node.task?.isMilestone == true, "milestone".contains(q) {
+                hits.append(SearchHit(
+                    id: "\(map.id)|\(id)|milestone",
+                    mapID: map.id,
+                    mapTitle: map.title,
+                    packageURL: url,
+                    topicID: id,
+                    topicTitle: node.title,
+                    breadcrumb: crumb,
+                    matchField: "Milestone",
+                    snippet: node.title
+                ))
             }
 
             if let b = map.boundary(for: id), let label = b.label, label.lowercased().contains(q) {

@@ -8,6 +8,7 @@ enum WorkspaceViewMode: String, CaseIterable, Identifiable {
     case map = "Map"
     case split = "Split"
     case outline = "Outline"
+    case gantt = "Gantt"
     case iconView = "Icons"
     case tagView = "Tags"
     var id: String { rawValue }
@@ -16,6 +17,7 @@ enum WorkspaceViewMode: String, CaseIterable, Identifiable {
         case .map: return "point.3.connected.trianglepath.dotted"
         case .split: return "rectangle.split.2x1"
         case .outline: return "list.bullet.indent"
+        case .gantt: return "chart.bar.xaxis"
         case .iconView: return "square.grid.2x2"
         case .tagView: return "tag"
         }
@@ -82,10 +84,12 @@ final class MapDocumentController {
     var activeTodoEditor: ActiveTodoEditor?
     var showSmartRulesSheet: Bool = false
     var showFilterPopover: Bool = false
+    var showProjectResourcesSheet: Bool = false
 
-    // Phase L2 live evaluation state
+    // Phase L2 & L3 live evaluation state
     var propertyEvaluation: MapEvaluationResult = .empty
     var smartRulesResult: SmartRulesResult = .empty
+    var projectPlan: ProjectPlanResult = .empty
     var filterMode: MapFilterMode = .fade
     var filterCriteria: MapFilterCriteria = MapFilterCriteria()
     var filterEnabled: Bool = false
@@ -157,6 +161,7 @@ final class MapDocumentController {
     func recomputeLayout() {
         let eval = FormulaEngine.evaluateAll(map: map)
         let rules = SmartRulesEngine.evaluate(map: map, evaluation: eval)
+        let plan = ProjectPlanningEngine.analyze(map: map)
         let filter = MapFilterEngine.evaluate(
             map: map,
             criteria: filterCriteria,
@@ -167,6 +172,7 @@ final class MapDocumentController {
         )
         propertyEvaluation = eval
         smartRulesResult = rules
+        projectPlan = plan
         filterResult = filter
         latestLayout = LayoutEngine.computeLayout(
             for: map,
@@ -174,7 +180,7 @@ final class MapDocumentController {
             focusRootID: focusedBranchRootID,
             hiddenNodeIDs: filter.hiddenIDs,
             measure: { node, depth in
-                TopicTextMeasurer.measure(node, depth: depth, evaluation: eval, smartRules: rules)
+                TopicTextMeasurer.measure(node, depth: depth, evaluation: eval, smartRules: rules, projectPlan: plan)
             }
         )
     }
@@ -913,6 +919,135 @@ final class MapDocumentController {
         if let created {
             select(created)
             showInspector = true
+        }
+    }
+
+    // MARK: - Phase L3: Project Planning, Dependencies, Resources, Cost & Gantt
+
+    @discardableResult
+    func addTaskDependency(
+        predecessorID: UUID,
+        to successorID: UUID,
+        type: TaskDependencyType = .finishToStart,
+        lagDays: Int = 0
+    ) -> Bool {
+        var added = false
+        performMutation(actionName: "Add Task Dependency") { m in
+            let dep = TaskDependency(predecessorID: predecessorID, type: type, lagDays: lagDays)
+            added = m.addDependency(dep, to: successorID)
+        }
+        if !added {
+            onError?("Could not add that dependency because it already exists or would create a circular loop.")
+        }
+        return added
+    }
+
+    func removeTaskDependency(_ depID: UUID, from nodeID: UUID) {
+        performMutation(actionName: "Remove Task Dependency") { m in
+            m.removeDependency(depID, from: nodeID)
+        }
+    }
+
+    func addProjectResource(_ resource: ProjectResource) {
+        performMutation(actionName: "Add Resource") { m in
+            m.addProjectResource(resource)
+        }
+    }
+
+    func updateProjectResource(_ resource: ProjectResource) {
+        performMutation(actionName: "Edit Resource") { m in
+            m.updateProjectResource(resource)
+        }
+    }
+
+    func removeProjectResource(id: UUID) {
+        performMutation(actionName: "Remove Resource") { m in
+            m.removeProjectResource(id: id)
+        }
+    }
+
+    func updateProjectSettings(_ settings: ProjectSettings) {
+        performMutation(actionName: "Update Project Settings") { m in
+            m.updateProjectSettings(settings)
+        }
+    }
+
+    func toggleCriticalPathHighlight() {
+        var s = map.projectSettings
+        s.highlightCriticalPath.toggle()
+        updateProjectSettings(s)
+    }
+
+    func autoScheduleTasks() {
+        var count = 0
+        performMutation(actionName: "Auto-Schedule Tasks") { m in
+            count = m.autoScheduleTasks()
+        }
+        if count == 0 {
+            // No error — everything already satisfies dependencies
+        }
+    }
+
+    func rescheduleTask(_ nodeID: UUID, startDate: Date?, dueDate: Date?) {
+        guard var node = map.nodes[nodeID] else { return }
+        performMutation(actionName: "Reschedule Task") { m in
+            var task = node.task ?? TaskInfo()
+            task.startDate = startDate
+            task.dueDate = dueDate
+            if task.isMilestone {
+                task.durationDays = 0
+            } else if let s = startDate, let e = dueDate {
+                task.durationDays = max(1, ProjectPlanningEngine.dayDifference(from: s, to: e) + 1)
+            }
+            node.task = task
+            m.nodes[nodeID] = node
+            m.modifiedAt = Date()
+        }
+    }
+
+    func addScheduledTask(under parentID: UUID? = nil, title: String = "New Task") {
+        let targetParent = parentID ?? primarySelectedID ?? map.rootID
+        let today = ProjectPlanningEngine.startOfDay(Date())
+        let end = ProjectPlanningEngine.addDays(2, to: today)
+        var created: UUID?
+        performMutation(actionName: "Add Scheduled Task") { m in
+            if let id = m.addChild(to: targetParent, title: title) {
+                m.setTask(TaskInfo(isDone: false, progress: 0, startDate: today, dueDate: end, durationDays: 3), on: [id])
+                created = id
+            }
+        }
+        if let created {
+            select(created)
+            showInspector = true
+            inspectorTab = .task
+        }
+    }
+
+    func addSampleProjectSchedule() {
+        let today = ProjectPlanningEngine.startOfDay(Date())
+        var res = map.projectResources
+        if res.isEmpty {
+            res = [
+                ProjectResource(name: "Alex", role: "Lead", hourlyRate: 120, dailyCapacityHours: 8, colorHex: "#4F46E5"),
+                ProjectResource(name: "Sam", role: "Designer", hourlyRate: 95, dailyCapacityHours: 8, colorHex: "#149EA3")
+            ]
+        }
+        performMutation(actionName: "Add Sample Project Schedule") { m in
+            m.projectResources = res
+            if m.projectSettings.totalBudget == nil { m.projectSettings.totalBudget = 12000 }
+            let phase = m.addChild(to: m.rootID, title: "Launch Plan")!
+            let t1 = m.addChild(to: phase, title: "Discovery & Scope")!
+            let t2 = m.addChild(to: phase, title: "Design Mockups")!
+            let t3 = m.addChild(to: phase, title: "Build & QA")!
+            let m1 = m.addChild(to: phase, title: "Launch Day")!
+            m.setTask(TaskInfo(progress: 100, startDate: today, dueDate: ProjectPlanningEngine.addDays(2, to: today), durationDays: 3, effortHours: 16, assignees: ["Alex"], fixedCost: 200, budget: 2500, actualCost: 2100), on: [t1])
+            m.setTask(TaskInfo(isDone: false, progress: 50, startDate: ProjectPlanningEngine.addDays(3, to: today), dueDate: ProjectPlanningEngine.addDays(6, to: today), durationDays: 4, effortHours: 24, assignees: ["Sam"], budget: 2800), on: [t2])
+            m.setTask(TaskInfo(isDone: false, progress: 0, startDate: ProjectPlanningEngine.addDays(7, to: today), dueDate: ProjectPlanningEngine.addDays(11, to: today), durationDays: 5, effortHours: 36, assignees: ["Alex"], budget: 5000), on: [t3])
+            m.setTask(TaskInfo(isDone: false, progress: 0, startDate: ProjectPlanningEngine.addDays(12, to: today), dueDate: ProjectPlanningEngine.addDays(12, to: today), isMilestone: true, durationDays: 0, assignees: ["Alex", "Sam"]), on: [m1])
+            m.nodes[t1]?.task?.isDone = true
+            _ = m.addDependency(TaskDependency(predecessorID: t1, type: .finishToStart), to: t2)
+            _ = m.addDependency(TaskDependency(predecessorID: t2, type: .finishToStart), to: t3)
+            _ = m.addDependency(TaskDependency(predecessorID: t3, type: .finishToStart), to: m1)
         }
     }
 
@@ -1936,6 +2071,7 @@ final class MapDocumentController {
                     packageURL: packageURL,
                     evaluation: propertyEvaluation,
                     smartRules: smartRulesResult,
+                    projectPlan: projectPlan,
                     to: url
                 )
             } catch {
@@ -1960,6 +2096,7 @@ final class MapDocumentController {
                     transparentBackground: false,
                     evaluation: propertyEvaluation,
                     smartRules: smartRulesResult,
+                    projectPlan: projectPlan,
                     to: url
                 )
             } catch {
@@ -1981,7 +2118,8 @@ final class MapDocumentController {
                     layout: latestLayout,
                     theme: activeTheme,
                     evaluation: propertyEvaluation,
-                    smartRules: smartRulesResult
+                    smartRules: smartRulesResult,
+                    projectPlan: projectPlan
                 ) { fileName in
                     guard let pkg else { return nil }
                     return try? Data(contentsOf: MapPackageStore.assetURL(for: fileName, in: pkg))

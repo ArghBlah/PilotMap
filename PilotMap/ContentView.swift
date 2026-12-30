@@ -166,8 +166,8 @@ struct ContentView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 230)
-                .help("Switch between Map, Split, Outline, Icon, and Tag views")
+                .frame(width: 268)
+                .help("Switch between Map, Split, Outline, Gantt, Icon, and Tag views")
 
                 Button {
                     doc.searchCurrentMapOnly = false
@@ -202,6 +202,7 @@ struct ContentView: View {
         .sheet(isPresented: Bindable(doc).showThemeEditor) { ThemeEditorSheet(controller: doc) }
         .sheet(isPresented: Bindable(doc).showTemplatePicker) { TemplatePickerSheet(library: library) }
         .sheet(isPresented: Bindable(doc).showSmartRulesSheet) { SmartRulesSheet(controller: doc) }
+        .sheet(isPresented: Bindable(doc).showProjectResourcesSheet) { ProjectResourcesBudgetSheet(controller: doc) }
         .sheet(isPresented: Bindable(doc).showGlobalSearch) { GlobalSearchSheet(controller: doc, library: library) }
         .sheet(item: Bindable(doc).pendingFileDrop) { drop in
             AttachFilePromptSheet(
@@ -420,6 +421,8 @@ struct ContentView: View {
             canvasWithMiniMap
         case .outline:
             OutlineView(controller: doc)
+        case .gantt:
+            GanttChartView(controller: doc)
         case .split:
             HSplitView {
                 OutlineView(controller: doc)
@@ -529,11 +532,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "10"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "11"
     }
 
     private var saveDotColor: Color {

@@ -1253,4 +1253,151 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertNotNil(hideLayout.nodes[other])
         XCTAssertNotNil(hideLayout.nodes[map.rootID])
     }
+
+    // MARK: - v1.5.0 Tests (Phase L3: Task Roll-Ups, Dependencies, Critical Path, Resources, Budget & Milestones)
+
+    func testTaskRollUpsAndMilestones() throws {
+        let cal = Calendar.current
+        let day0 = ProjectPlanningEngine.startOfDay(Date(timeIntervalSince1970: 1_767_225_600), calendar: cal) // 2026-01-01
+        let day2 = ProjectPlanningEngine.addDays(2, to: day0, calendar: cal)
+        let day3 = ProjectPlanningEngine.addDays(3, to: day0, calendar: cal)
+        let day5 = ProjectPlanningEngine.addDays(5, to: day0, calendar: cal)
+
+        var map = MindMapData.blank(title: "Project Plan")
+        let phase = map.addChild(to: map.rootID, title: "Phase 1", preferredSide: .right)!
+        let t1 = map.addChild(to: phase, title: "Design")!
+        let t2 = map.addChild(to: phase, title: "Build")!
+        let mile = map.addChild(to: phase, title: "Beta Release")!
+
+        map.setTask(TaskInfo(isDone: true, progress: 100, startDate: day0, dueDate: day2, effortHours: 16), on: [t1])
+        map.setTask(TaskInfo(isDone: false, progress: 50, startDate: day3, dueDate: day5, effortHours: 24), on: [t2])
+        map.setTask(TaskInfo(isDone: false, progress: 0, startDate: day5, dueDate: day5, isMilestone: true), on: [mile])
+
+        let plan = ProjectPlanningEngine.analyze(map: map, calendar: cal)
+        let pm = try XCTUnwrap(plan.metrics(for: phase))
+        XCTAssertTrue(pm.isRollupParent)
+        XCTAssertEqual(pm.childTaskCount, 3)
+        XCTAssertEqual(pm.completedChildTaskCount, 1)
+        XCTAssertEqual(pm.effectiveStart, day0)
+        XCTAssertEqual(pm.effectiveEnd, day5)
+        XCTAssertEqual(pm.effectiveEffortHours, 40, accuracy: 0.01)
+        XCTAssertFalse(pm.effectiveIsDone)
+        // Duration-weighted: t1 (3d*100) + t2 (3d*50) + mile (weight 1*0) = 450 / 7 ≈ 64.28%
+        XCTAssertEqual(pm.effectiveProgress, 450.0 / 7.0, accuracy: 0.1)
+        XCTAssertEqual(plan.milestoneCount, 1)
+        XCTAssertEqual(plan.completedMilestoneCount, 0)
+        XCTAssertEqual(plan.metrics(for: mile)?.effectiveDurationDays, 0)
+
+        // Legacy TaskInfo JSON without Phase L3 fields decodes cleanly
+        let legacyJSON = #"{"isDone":true,"priority":1,"progress":100}"#
+        let legacyTask = try JSONDecoder().decode(TaskInfo.self, from: Data(legacyJSON.utf8))
+        XCTAssertTrue(legacyTask.isDone)
+        XCTAssertFalse(legacyTask.isMilestone)
+        XCTAssertTrue(legacyTask.assignees.isEmpty)
+        XCTAssertTrue(legacyTask.dependencies.isEmpty)
+    }
+
+    func testTaskDependenciesCyclePreventionAndAutoSchedule() throws {
+        let cal = Calendar.current
+        let d0 = ProjectPlanningEngine.startOfDay(Date(timeIntervalSince1970: 1_767_225_600), calendar: cal)
+        var map = MindMapData.blank(title: "Schedule")
+        let a = map.addChild(to: map.rootID, title: "A")!
+        let b = map.addChild(to: map.rootID, title: "B")!
+        let c = map.addChild(to: map.rootID, title: "C")!
+
+        map.setTask(TaskInfo(startDate: d0, dueDate: ProjectPlanningEngine.addDays(2, to: d0, calendar: cal), durationDays: 3), on: [a])
+        // Deliberately overlap B with A to trigger FS violation
+        map.setTask(TaskInfo(startDate: ProjectPlanningEngine.addDays(1, to: d0, calendar: cal), dueDate: ProjectPlanningEngine.addDays(2, to: d0, calendar: cal), durationDays: 2), on: [b])
+        map.setTask(TaskInfo(startDate: ProjectPlanningEngine.addDays(1, to: d0, calendar: cal), dueDate: ProjectPlanningEngine.addDays(1, to: d0, calendar: cal), durationDays: 1), on: [c])
+
+        XCTAssertTrue(map.addDependency(TaskDependency(predecessorID: a, type: .finishToStart), to: b))
+        XCTAssertTrue(map.addDependency(TaskDependency(predecessorID: b, type: .finishToStart, lagDays: 1), to: c))
+        // Cycle C -> A must be rejected
+        XCTAssertFalse(map.addDependency(TaskDependency(predecessorID: c, type: .finishToStart), to: a))
+
+        let beforePlan = ProjectPlanningEngine.analyze(map: map, calendar: cal)
+        XCTAssertEqual(beforePlan.metrics(for: b)?.dependencyViolation, true)
+
+        let shifted = map.autoScheduleTasks(calendar: cal)
+        XCTAssertGreaterThanOrEqual(shifted, 2)
+
+        let afterPlan = ProjectPlanningEngine.analyze(map: map, calendar: cal)
+        XCTAssertEqual(afterPlan.metrics(for: b)?.effectiveStart, ProjectPlanningEngine.addDays(3, to: d0, calendar: cal))
+        XCTAssertEqual(afterPlan.metrics(for: c)?.effectiveStart, ProjectPlanningEngine.addDays(6, to: d0, calendar: cal))
+        XCTAssertTrue(afterPlan.dependencies.allSatisfy { !$0.isViolated })
+
+        // Deleting A cleans up B's dangling dependency
+        _ = map.deleteNodes([a])
+        XCTAssertTrue(map.nodes[b]?.task?.dependencies.isEmpty == true)
+    }
+
+    func testCriticalPathMethodCalculation() throws {
+        let cal = Calendar.current
+        let d0 = ProjectPlanningEngine.startOfDay(Date(timeIntervalSince1970: 1_767_225_600), calendar: cal)
+        var map = MindMapData.blank(title: "CPM")
+        let start = map.addChild(to: map.rootID, title: "Start")!
+        let longBranch = map.addChild(to: map.rootID, title: "Long Path")!
+        let shortBranch = map.addChild(to: map.rootID, title: "Short Path")!
+        let finish = map.addChild(to: map.rootID, title: "Finish")!
+
+        map.setTask(TaskInfo(startDate: d0, dueDate: ProjectPlanningEngine.addDays(1, to: d0, calendar: cal)), on: [start]) // 2d
+        map.setTask(TaskInfo(startDate: ProjectPlanningEngine.addDays(2, to: d0, calendar: cal), dueDate: ProjectPlanningEngine.addDays(7, to: d0, calendar: cal)), on: [longBranch]) // 6d
+        map.setTask(TaskInfo(startDate: ProjectPlanningEngine.addDays(2, to: d0, calendar: cal), dueDate: ProjectPlanningEngine.addDays(3, to: d0, calendar: cal)), on: [shortBranch]) // 2d
+        map.setTask(TaskInfo(startDate: ProjectPlanningEngine.addDays(8, to: d0, calendar: cal), dueDate: ProjectPlanningEngine.addDays(9, to: d0, calendar: cal)), on: [finish]) // 2d
+
+        XCTAssertTrue(map.addDependency(TaskDependency(predecessorID: start, type: .finishToStart), to: longBranch))
+        XCTAssertTrue(map.addDependency(TaskDependency(predecessorID: start, type: .finishToStart), to: shortBranch))
+        XCTAssertTrue(map.addDependency(TaskDependency(predecessorID: longBranch, type: .finishToStart), to: finish))
+        XCTAssertTrue(map.addDependency(TaskDependency(predecessorID: shortBranch, type: .finishToStart), to: finish))
+
+        let plan = ProjectPlanningEngine.analyze(map: map, calendar: cal)
+        XCTAssertTrue(plan.criticalPathNodeIDs.contains(start))
+        XCTAssertTrue(plan.criticalPathNodeIDs.contains(longBranch))
+        XCTAssertTrue(plan.criticalPathNodeIDs.contains(finish))
+        XCTAssertFalse(plan.criticalPathNodeIDs.contains(shortBranch))
+        XCTAssertEqual(plan.metrics(for: shortBranch)?.totalFloatDays ?? 0, 4.0, accuracy: 0.1)
+    }
+
+    func testResourceWorkloadOverAllocationAndProjectBudget() throws {
+        let cal = Calendar.current
+        // Monday 2026-01-05
+        let mon = ProjectPlanningEngine.startOfDay(Date(timeIntervalSince1970: 1_767_571_200), calendar: cal)
+        let tue = ProjectPlanningEngine.addDays(1, to: mon, calendar: cal)
+
+        var map = MindMapData.blank(title: "Budget & Workload")
+        map.addProjectResource(ProjectResource(name: "Alex", role: "Engineer", hourlyRate: 100, dailyCapacityHours: 8))
+        map.updateProjectSettings(ProjectSettings(currencySymbol: "$", totalBudget: 2000, workHoursPerDay: 8, skipWeekends: true, autoRollupTasks: true, highlightCriticalPath: true))
+
+        let t1 = map.addChild(to: map.rootID, title: "Backend")!
+        let t2 = map.addChild(to: map.rootID, title: "API")!
+        // Overlapping 2-day tasks: 12h + 10h = 22h over 2 days = 11h/day > 8h/day capacity
+        map.setTask(TaskInfo(startDate: mon, dueDate: tue, effortHours: 12, assignees: ["Alex"], fixedCost: 300, budget: 1600), on: [t1])
+        map.setTask(TaskInfo(startDate: mon, dueDate: tue, effortHours: 10, assignees: ["Alex"], fixedCost: 100, budget: 800), on: [t2])
+
+        let plan = ProjectPlanningEngine.analyze(map: map, calendar: cal)
+        let alex = try XCTUnwrap(plan.resources.first { $0.name == "Alex" })
+        XCTAssertEqual(alex.totalEffortHours, 22, accuracy: 0.01)
+        XCTAssertEqual(alex.totalLaborCost, 2200, accuracy: 0.01)
+        XCTAssertTrue(alex.isOverallocated)
+        XCTAssertGreaterThan(alex.peakDailyHours, 8.0)
+
+        XCTAssertEqual(plan.totalPlannedCost, 2600, accuracy: 0.01) // 2200 labor + 400 fixed
+        XCTAssertEqual(plan.totalBudget, 2000)
+        XCTAssertEqual(plan.metrics(for: t2)?.isOverBudget, true) // 1000 labor + 100 fixed > 800 budget
+
+        // Assignee search hit
+        let hits = GlobalSearchEngine.search(query: "Alex", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertEqual(hits.first?.matchField, "Assignee")
+
+        // Round-trip persistence
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapL3-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let pkgURL = tempDir.appendingPathComponent("L3.pilotmap", isDirectory: true)
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.projectResources.count, 1)
+        XCTAssertEqual(reloaded.projectSettings.totalBudget, 2000)
+        XCTAssertEqual(reloaded.nodes[t1]?.task?.assignees, ["Alex"])
+    }
 }

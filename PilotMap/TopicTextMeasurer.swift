@@ -56,9 +56,15 @@ enum TopicTextMeasurer {
         _ rawNode: TopicNode,
         depth: Int,
         evaluation: MapEvaluationResult = .empty,
-        smartRules: SmartRulesResult = .empty
+        smartRules: SmartRulesResult = .empty,
+        projectPlan: ProjectPlanResult = .empty
     ) -> Size2D {
         let node = smartRules.effectiveNode(rawNode)
+        let metrics = projectPlan.metrics(for: node.id)
+        let hasExtraTaskMeta = node.task.map { t in
+            t.isMilestone || !t.assignees.isEmpty || (metrics?.totalPlannedCost ?? 0) > 0 || (metrics?.isCritical ?? false) || (metrics?.isRollupParent ?? false) || (t.progress ?? 0) > 0
+        } ?? false
+        let showRollupStrip = (node.task == nil && (metrics?.isRollupParent == true))
         let visibleProps = node.properties.filter(\.showOnTopic)
         let propDisplays: [(TopicProperty, String)] = visibleProps.map { p in
             let res = evaluation.result(nodeID: node.id, propertyID: p.id)
@@ -69,7 +75,7 @@ enum TopicTextMeasurer {
         let imgKey = node.image.map { "\($0.displayWidth.rounded())x\($0.displayHeight.rounded())-\($0.placement.rawValue)" } ?? ""
         let attKey = node.attachments.prefix(4).map { "\($0.resolvedWidth.rounded())x\($0.resolvedHeight.rounded())" }.joined(separator: ",")
         let folderKey = node.mailFolders.map { "\($0.resolvedIconSize.rounded()):\($0.name)" }.joined(separator: ",")
-        let taskKey = node.task.map { t in "t:\(t.dueDate != nil ? 1 : 0):\((t.pilotMailTodoTitle ?? "").count)" } ?? ""
+        let taskKey = node.task.map { t in "t:\(t.dueDate != nil ? 1 : 0):\(hasExtraTaskMeta ? 1 : 0):\(t.isMilestone ? 1 : 0):\(t.assignees.count):\((t.pilotMailTodoTitle ?? "").count)" } ?? (showRollupStrip ? "rup:\(metrics?.childTaskCount ?? 0):\(Int(metrics?.effectiveProgress ?? 0))" : "")
         let emailKey = "e:\(node.emails.count):\(node.emails.map(\.subject.count).reduce(0, +))"
         let calKey = "c:\(node.calendarEvents.count):\(node.calendarEvents.map(\.title.count).reduce(0, +))"
         let tagsKey = node.tags.joined(separator: ",")
@@ -133,13 +139,17 @@ enum TopicTextMeasurer {
             contentH += maxFolderH
         }
 
-        // 4. Cream To-Do card (checkbox + headline + optional deadline on next line)
+        // 4. Cream To-Do card (checkbox/milestone diamond + headline + optional deadline + Phase L3 meta/progress)
         if let task = node.task {
             let headline = (task.pilotMailTodoTitle?.isEmpty == false) ? task.pilotMailTodoTitle! : node.title
             let hSize = (headline as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)])
             let cardW = min(280, max(195, hSize.width + 54))
             contentW = max(contentW, cardW)
-            contentH += (task.dueDate != nil ? 46 : 30) + 6
+            let baseH: CGFloat = task.dueDate != nil ? 46 : 30
+            contentH += baseH + (hasExtraTaskMeta ? 18 : 0) + 6
+        } else if showRollupStrip {
+            contentW = max(contentW, 185)
+            contentH += 26
         }
 
         // 5. Distinct Calendar event cards (28pt icon left + title + date/time next line)

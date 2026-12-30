@@ -3,12 +3,12 @@
 **Target Platforms:** macOS (now) · iPhone (Phase L5)  
 **Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
 **GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
-**Current Version:** `v1.4.1` (Build `10`) — *Ready for testing*  
+**Current Version:** `v1.5.0` (Build `11`) — *Ready for testing*  
 **Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
 
 > **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
-> **Completed:** **60 / 81** (all 38 V1 features + Phase L1 + Phase L2).  
-> **Remaining:** **21** features across Phases L3–L5.
+> **Completed:** **67 / 81** (all 38 V1 features + Phases L1–L3).  
+> **Remaining:** **14** features across Phases L4–L5.
 
 ---
 
@@ -115,25 +115,25 @@
 - `5.5` **Power Filtering (Show / Fade / Hide)** — filter popover (`⌥⌘F` or **Filter** toolbar button) with quick presets, text, icons, tags, task status, property conditions, notes, and files/emails; live inline banner to switch between **Show Only**, **Fade Others**, and **Hide Matches**
 - `5.6` **Map Index Sidebar** — toggle **Maps | Index** at the top of the left sidebar (`⌥⌘M`) to browse and search icons, tags, properties (with sums), SmartRules, tasks, notes, files, PilotMail links, and map elements with 1-click jump and quick-filter buttons
 
-### ✅ `v1.4.1` — Dropdown Menu & Toolbar Spacing Fixes *(Current)*
+### ✅ `v1.4.1` — Dropdown Menu & Toolbar Spacing Fixes
 - Replaced macOS popup dropdowns inside **Properties & Formulas** (`4.4`/`4.5`/`4.6`) and **SmartRules** (`4.7`) with reliable downward popover dropdowns (`DropdownPicker.swift`) that stay open cleanly on click
 - Replaced the **Roll-Up** quick-add and formula **Insert…** menus inside the **Data** Inspector tab with stable downward popovers
 - Widened the top toolbar 5-icon View switcher pill (`170pt` → `230pt`) so all 5 view icons have comfortable, even breathing room on both ends
 
+### ✅ `v1.5.0` — Phase L3: Advanced Project Planning & Gantt *(Current)*
+- `5.2` **Gantt Chart View** — synchronized task outline + interactive timeline (`⌥⌘G`), Day / Week / Month zoom, weekend shading, Today line, drag bars to reschedule, drag right edge to resize duration, summary bracket bars, milestone diamonds, dependency arrows, and live KPI pills
+- `6.2` **Automatic Task Roll-Ups** — bottom-up date spans, duration-weighted progress %, completed counts, effort hours, labor/fixed/actual cost, and budget roll-ups displayed right on parent topics, the Tasks Inspector, and Gantt summary rows
+- `6.3` **Task Dependencies** — `FS` / `SS` / `FF` / `SF` links with lag days, cycle prevention, violation alerts, dangling-link cleanup on delete, and 1-click **Auto-Schedule**
+- `6.4` **Critical Path Highlighting** — automatic CPM forward/backward pass highlighting zero-float tasks and links in crimson across the Mind Map canvas, SVG export, Gantt chart, and Map Index
+- `6.5` **Resources / Assignees & Workload Tracking** — team directory with roles, hourly rates, daily capacity hours, task assignees, live peak daily load bars, and red **Over-Allocated** alerts (`⇧⌘B`)
+- `6.6` **Project Cost & Budget Tracking** — auto-calculated labor cost + fixed cost vs. actual spent & budget caps (per task and project-wide) with over-budget warnings and a breakdown table
+- `6.7` **Milestones** — toggle any task into a gold/green diamond milestone (`◆`) with 0-day duration across the Mind Map canvas, Gantt chart, and Map Index
+
 ---
 
-## Remaining Post-V1 Roadmap (21 Features)
+## Remaining Post-V1 Roadmap (14 Features)
 
-### ⏭️ Phase L3 — Advanced Project Planning & Gantt *(Next Up)*
-- `5.2` Gantt Chart View
-- `6.2` Automatic Task Roll-Ups
-- `6.3` Task Dependencies (Predecessor / Successor)
-- `6.4` Critical Path Highlighting
-- `6.5` Resources / Assignees & Workload Tracking
-- `6.6` Project Cost & Budget Tracking
-- `6.7` Milestones
-
-### Phase L4 — Extended Capture, Previews & Exports
+### ⏭️ Phase L4 — Extended Capture, Previews & Exports *(Next Up)*
 - `7.8` Cached Offline Preview Snapshots for Linked Network/USB Files
 - `8.7` "Send to Mind Map" Action Inside PilotMail
 - `8.8` Global Quick Capture / Menu Bar Clipper
