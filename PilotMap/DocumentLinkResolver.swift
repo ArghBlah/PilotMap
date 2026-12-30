@@ -57,6 +57,17 @@ enum DocumentLinkResolver {
         return (attrs?[.size] as? NSNumber)?.int64Value
     }
 
+    static func imageAspectRatio(at url: URL) -> Double? {
+        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else {
+            return nil
+        }
+        guard let img = NSImage(contentsOf: url) else { return nil }
+        let repSize = img.representations.first.map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) } ?? img.size
+        guard repSize.width > 0, repSize.height > 0 else { return nil }
+        let ratio = Double(repSize.width / repSize.height)
+        return max(0.35, min(3.0, ratio))
+    }
+
     static func createAttachment(
         from url: URL,
         mode: AttachmentStorageMode,
@@ -65,6 +76,7 @@ enum DocumentLinkResolver {
         let displayName = url.lastPathComponent
         let ext = url.pathExtension.lowercased()
         let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        let ratio = isDir ? nil : imageAspectRatio(at: url)
 
         if mode == .embedded && !isDir {
             let (relPath, size) = try MapPackageStore.embedFile(from: url, in: packageURL)
@@ -79,7 +91,8 @@ enum DocumentLinkResolver {
                 volumeName: "Embedded",
                 volumeKind: .local,
                 networkServerURL: nil,
-                fileSizeBytes: size
+                fileSizeBytes: size,
+                aspectRatio: ratio
             )
         }
 
@@ -98,7 +111,8 @@ enum DocumentLinkResolver {
             volumeName: vol.name,
             volumeKind: vol.kind,
             networkServerURL: vol.serverURL,
-            fileSizeBytes: size
+            fileSizeBytes: size,
+            aspectRatio: ratio
         )
     }
 

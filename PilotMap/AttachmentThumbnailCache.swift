@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import QuickLookThumbnailing
 import PilotMapCore
 
@@ -33,11 +34,19 @@ final class AttachmentThumbnailCache {
             return cached
         }
 
+        // For image files, decode directly once for crisp, exact aspect-ratio resizing up to 320pt
+        if UTType(filenameExtension: attachment.fileExtension)?.conforms(to: .image) == true,
+           let direct = NSImage(contentsOf: url) {
+            if cache.count > 400 { cache.removeAll() }
+            cache[key] = direct
+            return direct
+        }
+
         if !inFlight.contains(key) {
             inFlight.insert(key)
             let req = QLThumbnailGenerator.Request(
                 fileAt: url,
-                size: CGSize(width: 72, height: 72),
+                size: CGSize(width: 320, height: 320),
                 scale: 2.0,
                 representationTypes: .thumbnail
             )

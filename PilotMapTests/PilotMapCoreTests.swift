@@ -805,4 +805,56 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertEqual(node.attachments[1].networkServerURL, "smb://nas.local/share")
         XCTAssertEqual(node.emails.first?.messageIDHeader, "<moved-42@example.com>")
     }
+
+    // MARK: - v1.1.0 Tests (Resizable Thumbnails, Folders & To-Do Notes)
+
+    func testResizableAttachmentAndFolderMetadataPersistence() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapResize-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (pkgURL, created) = try MapPackageStore.createNewMap(named: "Resize Map", in: tempDir)
+        var map = created
+        let topic = map.addChild(to: map.rootID, title: "Visuals")!
+
+        let att = TopicAttachment(
+            kind: .document,
+            storageMode: .embedded,
+            displayName: "diagram.png",
+            relativePath: "files/diagram.png",
+            displayWidth: 160,
+            aspectRatio: 2.0
+        )
+        XCTAssertEqual(att.resolvedWidth, 160, accuracy: 0.01)
+        XCTAssertEqual(att.resolvedHeight, 80, accuracy: 0.01)
+
+        var folder = LinkedMailFolderRef(account: "me@example.com", name: "Projects", path: "Work/Projects", isLabel: true, iconSize: 64)
+        XCTAssertEqual(folder.resolvedIconSize, 64, accuracy: 0.01)
+
+        map.addAttachment(att, to: topic)
+        map.addMailFolder(folder, to: topic)
+        map.setTask(TaskInfo(isDone: false, dueDate: Date(), pilotMailTodoTitle: "Send proposal", notes: "Include Q1 numbers"), on: [topic])
+        folder.iconSize = 80
+        map.updateMailFolder(folder, on: topic)
+
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        let node = try XCTUnwrap(reloaded.nodes[topic])
+
+        XCTAssertEqual(node.attachments.first?.displayWidth, 160)
+        XCTAssertEqual(node.attachments.first?.aspectRatio, 2.0)
+        XCTAssertEqual(node.mailFolders.first?.iconSize, 80)
+        XCTAssertEqual(node.task?.pilotMailTodoTitle, "Send proposal")
+        XCTAssertEqual(node.task?.notes, "Include Q1 numbers")
+
+        // Backward-compatibility check: older JSON without iconSize/displayWidth/aspectRatio/notes decodes cleanly
+        let legacyFolderJSON = """
+        {"id":"00000000-0000-0000-0000-000000000021","account":"a@b.com","name":"Inbox","path":"Inbox","isLabel":false,"addedAt":"2026-01-01T00:00:00Z"}
+        """
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let legacyFolder = try dec.decode(LinkedMailFolderRef.self, from: Data(legacyFolderJSON.utf8))
+        XCTAssertNil(legacyFolder.iconSize)
+        XCTAssertEqual(legacyFolder.resolvedIconSize, 32.0, accuracy: 0.01)
+    }
 }

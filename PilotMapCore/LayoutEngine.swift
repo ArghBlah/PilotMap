@@ -205,26 +205,37 @@ public struct LayoutEngine {
         if !node.icons.isEmpty {
             w += Double(min(node.icons.count, 5)) * 18.0
         }
-        if let task = node.task {
-            w += task.dueDate != nil ? 76.0 : 22.0
-        }
         let hasNotes = !(node.notesMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         if !node.attachments.isEmpty {
-            let visibleCount = min(node.attachments.count, 4)
-            let stripW = Double(visibleCount) * 40.0 + (node.attachments.count > 4 ? 26.0 : 0.0)
+            let visible = node.attachments.prefix(4)
+            let stripW = visible.reduce(0.0) { $0 + $1.resolvedWidth + 8.0 } + (node.attachments.count > 4 ? 28.0 : 0.0)
+            let stripH = (visible.map(\.resolvedHeight).max() ?? 34.0) + 8.0
             w = max(w, stripW + hPad)
-            h += 42.0
+            h += stripH
         }
-        let hasFooterBadges = hasNotes || !node.links.isEmpty || !node.emails.isEmpty || !node.mailFolders.isEmpty || !node.calendarEvents.isEmpty
-        if hasFooterBadges {
-            h += 18.0
-            var badgeCount = 0
-            if hasNotes { badgeCount += 1 }
-            if !node.links.isEmpty { badgeCount += 1 }
-            if !node.emails.isEmpty { badgeCount += 1 }
-            if !node.mailFolders.isEmpty { badgeCount += 1 }
-            if !node.calendarEvents.isEmpty { badgeCount += 1 }
-            w = max(w, Double(badgeCount) * 28.0 + hPad)
+        if !node.emails.isEmpty {
+            w = max(w, 200.0 + hPad)
+            h += Double(node.emails.count) * 44.0
+        }
+        if !node.mailFolders.isEmpty {
+            let rowW = node.mailFolders.reduce(0.0) { acc, f in
+                let labelW = min(110.0, Double(f.name.count) * 6.5 + 10.0)
+                return acc + max(f.resolvedIconSize + 14.0, labelW) + 8.0
+            }
+            let maxH = (node.mailFolders.map { $0.resolvedIconSize + 20.0 }.max() ?? 52.0) + 6.0
+            w = max(w, rowW + hPad)
+            h += maxH
+        }
+        if let task = node.task {
+            w = max(w, 195.0 + hPad)
+            h += (task.dueDate != nil ? 46.0 : 30.0) + 6.0
+        }
+        if !node.calendarEvents.isEmpty {
+            w = max(w, 205.0 + hPad)
+            h += Double(node.calendarEvents.count) * 52.0
+        }
+        if hasNotes || !node.links.isEmpty {
+            h += 19.0
         }
         if let img = node.image {
             switch img.placement {

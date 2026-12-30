@@ -37,6 +37,7 @@ private enum CanvasInteraction {
     case potentialNodeDrag(nodeID: UUID, startView: CGPoint, startCanvas: CGPoint, movingIDs: [UUID])
     case draggingNodes(movingIDs: [UUID], currentCanvas: CGPoint, dropTarget: DropTarget?)
     case draggingRelationshipHandle(relID: UUID, handle: RelationshipHandleKind, beforeMap: MindMapData)
+    case resizingItem(target: SelectedTopicItem, startCanvas: CGPoint, initialSize: Double, aspectRatio: Double, beforeMap: MindMapData)
 }
 
 private struct DropTarget: Equatable {
@@ -355,8 +356,7 @@ final class MindMapCanvasNSView: NSView {
             selectedIDs: controller.selectedIDs,
             primarySelectedID: controller.primarySelectedID,
             selectedRelationshipID: controller.selectedRelationshipID,
-            selectedAttachmentID: controller.selectedAttachmentID,
-            selectedHeroImageNodeID: controller.selectedHeroImageNodeID,
+            selectedTopicItem: controller.selectedTopicItem,
             hoveredNodeID: hoveredNodeID,
             hoveredBadgeID: hoveredBadgeID,
             editingNodeID: controller.editingNodeID,
@@ -569,6 +569,15 @@ final class MindMapCanvasNSView: NSView {
         needsDisplay = true
     }
 
+    private func hitTestResizeHandle(at canvasPt: CGPoint) -> ResizeHandleHitZone? {
+        for (_, zones) in nodeHitZones {
+            if let handle = zones.activeResizeHandle, handle.rect.insetBy(dx: -5, dy: -5).contains(canvasPt) {
+                return handle
+            }
+        }
+        return nil
+    }
+
     override func mouseMoved(with event: NSEvent) {
         let vp = convert(event.locationInWindow, from: nil)
         let cp = viewToCanvas(vp)
@@ -582,6 +591,8 @@ final class MindMapCanvasNSView: NSView {
         }
         if chordPanActive {
             NSCursor.closedHand.set()
+        } else if hitTestResizeHandle(at: cp) != nil {
+            NSCursor.frameResize(position: .bottomRight, directions: .all).set()
         } else if controller?.isConnectingRelationship == true {
             NSCursor.crosshair.set()
         } else if controller?.isFormatPainterActive == true {
@@ -635,6 +646,19 @@ final class MindMapCanvasNSView: NSView {
             return
         }
 
+        // Selected inline item bottom-right resize handle (checked BEFORE node hit-testing!)
+        if let handle = hitTestResizeHandle(at: cp) {
+            interaction = .resizingItem(
+                target: handle.target,
+                startCanvas: cp,
+                initialSize: handle.currentSize,
+                aspectRatio: handle.aspectRatio,
+                beforeMap: controller.map
+            )
+            NSCursor.frameResize(position: .bottomRight, directions: .all).set()
+            return
+        }
+
         // Selected relationship angle handles (checked BEFORE node hit-testing!)
         if let (relID, handle) = hitTestSelectedRelationshipHandle(at: cp) {
             interaction = .draggingRelationshipHandle(relID: relID, handle: handle, beforeMap: controller.map)
@@ -661,12 +685,20 @@ final class MindMapCanvasNSView: NSView {
                     controller.inspectorTab = .notes
                     return
                 }
-                // Attachment thumbnails: single-click selects (no auto Quick Look), double-click opens workbench
+                // Hero banner image: single-click selects (with resize handle), double-click toggles Quick Look
+                if let hr = zones.heroImageRect, hr.contains(cp) {
+                    controller.selectTopicItem(.heroImage(nodeID: nodeID))
+                    if event.clickCount == 2, let url = controller.openSelectedTopicItem() {
+                        toggleQuickLookPanel(for: url)
+                    }
+                    needsDisplay = true
+                    return
+                }
+                // Attachment thumbnails: single-click selects (no auto Quick Look; shows resize handle), double-click opens workbench
                 if let (attID, _) = zones.attachmentThumbRects.first(where: { $0.value.contains(cp) }),
                    let node = controller.map.nodes[nodeID],
                    let att = node.attachments.first(where: { $0.id == attID }) {
-                    controller.select(nodeID)
-                    controller.selectAttachment(attID, on: nodeID)
+                    controller.selectTopicItem(.attachment(nodeID: nodeID, attachmentID: attID))
                     if event.clickCount == 2 {
                         if controller.resolveAttachment(att, on: nodeID).isAvailable {
                             controller.openDocumentWorkbench(for: att, on: nodeID)
@@ -684,41 +716,43 @@ final class MindMapCanvasNSView: NSView {
                     controller.inspectorTab = .files
                     return
                 }
-                // Hero banner image: single-click selects for Spacebar Quick Look
-                if let hr = zones.heroImageRect, hr.contains(cp) {
-                    controller.select(nodeID)
-                    controller.selectHeroImage(on: nodeID)
+                // Embedded email card: single-click selects, double-click opens reader
+                if let (emailID, _) = zones.emailRects.first(where: { $0.value.contains(cp) }),
+                   let email = controller.map.nodes[nodeID]?.emails.first(where: { $0.id == emailID }) {
+                    controller.selectTopicItem(.email(nodeID: nodeID, emailID: emailID))
+                    if event.clickCount == 2 {
+                        controller.openEmailReader(for: email, on: nodeID)
+                    }
                     needsDisplay = true
                     return
                 }
-                if let eb = zones.emailsBadgeRect, eb.contains(cp), let node = controller.map.nodes[nodeID], !node.emails.isEmpty {
-                    controller.select(nodeID)
-                    if node.emails.count == 1 {
-                        controller.openEmailReader(for: node.emails[0], on: nodeID)
-                    } else {
-                        controller.showInspector = true
-                        controller.inspectorTab = .files
+                // Embedded mail folder: single-click selects (with resize handle), double-click opens folder browser
+                if let (folderID, _) = zones.folderRects.first(where: { $0.value.contains(cp) }),
+                   let folder = controller.map.nodes[nodeID]?.mailFolders.first(where: { $0.id == folderID }) {
+                    controller.selectTopicItem(.mailFolder(nodeID: nodeID, folderID: folderID))
+                    if event.clickCount == 2 {
+                        controller.openMailFolderBrowser(for: folder, on: nodeID)
                     }
+                    needsDisplay = true
                     return
                 }
-                if let fb = zones.foldersBadgeRect, fb.contains(cp), let node = controller.map.nodes[nodeID], !node.mailFolders.isEmpty {
-                    controller.select(nodeID)
-                    if node.mailFolders.count == 1 {
-                        controller.openMailFolderBrowser(for: node.mailFolders[0], on: nodeID)
-                    } else {
-                        controller.showInspector = true
-                        controller.inspectorTab = .files
+                // Cream To-Do card: single-click selects, double-click opens full To-Do editor
+                if let tr = zones.todoCardRect, tr.contains(cp), controller.map.nodes[nodeID]?.task != nil {
+                    controller.selectTopicItem(.todo(nodeID: nodeID))
+                    if event.clickCount == 2 {
+                        controller.activeTodoEditor = ActiveTodoEditor(nodeID: nodeID)
                     }
+                    needsDisplay = true
                     return
                 }
-                if let cb = zones.calendarBadgeRect, cb.contains(cp), let node = controller.map.nodes[nodeID], !node.calendarEvents.isEmpty {
-                    controller.select(nodeID)
-                    if node.calendarEvents.count == 1 {
-                        controller.openCalendarEventInPilotMail(node.calendarEvents[0])
-                    } else {
-                        controller.showInspector = true
-                        controller.inspectorTab = .task
+                // Calendar event card: single-click selects, double-click opens Calendar in PilotMail
+                if let (eventID, _) = zones.calendarRects.first(where: { $0.value.contains(cp) }),
+                   let ev = controller.map.nodes[nodeID]?.calendarEvents.first(where: { $0.id == eventID }) {
+                    controller.selectTopicItem(.calendarEvent(nodeID: nodeID, eventID: eventID))
+                    if event.clickCount == 2 {
+                        controller.openCalendarEventInPilotMail(ev)
                     }
+                    needsDisplay = true
                     return
                 }
                 if let lb = zones.linksBadgeRect, lb.contains(cp), let node = controller.map.nodes[nodeID], !node.links.isEmpty {
@@ -838,6 +872,12 @@ final class MindMapCanvasNSView: NSView {
                 controller.previewRelationshipGeometry(relID, startAnchor: rel.startAnchor, endAnchor: rel.endAnchor, controlOffset: newOffset)
             }
             needsDisplay = true
+        case .resizingItem(let target, let startCanvas, let initialSize, let aspectRatio, _):
+            let dx = Double(cp.x - startCanvas.x)
+            let dy = Double(cp.y - startCanvas.y)
+            let delta = abs(dx) >= abs(dy) ? dx : dy * aspectRatio
+            controller.previewItemResize(target, newPrimarySize: initialSize + delta)
+            needsDisplay = true
         }
     }
 
@@ -864,6 +904,9 @@ final class MindMapCanvasNSView: NSView {
             }
         case .draggingRelationshipHandle(_, _, let beforeMap):
             controller.commitRelationshipGeometry(beforeMap: beforeMap)
+            NSCursor.arrow.set()
+        case .resizingItem(_, _, _, _, let beforeMap):
+            controller.commitItemResize(beforeMap: beforeMap, actionName: "Resize Item")
             NSCursor.arrow.set()
         case .marquee(let start, let current, _):
             if hypot(current.x - start.x, current.y - start.y) < 3 {
@@ -997,8 +1040,10 @@ final class MindMapCanvasNSView: NSView {
         if event.keyCode == 49 { // Space
             if mods.contains(.option) { controller.toggleCollapse(); return }
             if !mods.contains(.command) && !mods.contains(.control) {
-                if let url = controller.selectedQuickLookURL() {
-                    toggleQuickLookPanel(for: url)
+                if controller.selectedTopicItem != nil {
+                    if let url = controller.openSelectedTopicItem() {
+                        toggleQuickLookPanel(for: url)
+                    }
                     return
                 }
                 controller.beginEditing()

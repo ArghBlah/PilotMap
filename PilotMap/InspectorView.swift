@@ -906,6 +906,28 @@ private struct TaskAndLinksInspectorTab: View {
                 }
 
                 if node.task != nil {
+                    TextField(
+                        "To-do headline",
+                        text: Binding(
+                            get: { task.pilotMailTodoTitle ?? node.title },
+                            set: { newTitle in
+                                var t = task
+                                t.pilotMailTodoTitle = newTitle
+                                controller.updateTask(t, on: [node.id], actionName: "Edit To-Do Headline")
+                            }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+
+                    Button {
+                        controller.activeTodoEditor = ActiveTodoEditor(nodeID: node.id)
+                    } label: {
+                        Label("Edit Full To-Do…", systemImage: "square.and.pencil")
+                            .font(.caption)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+
                     Toggle("Completed", isOn: Binding(
                         get: { task.isDone },
                         set: { done in

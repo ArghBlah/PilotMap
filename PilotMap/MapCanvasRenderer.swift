@@ -2,16 +2,41 @@ import AppKit
 import CoreGraphics
 import PilotMapCore
 
+enum SelectedTopicItem: Equatable {
+    case heroImage(nodeID: UUID)
+    case attachment(nodeID: UUID, attachmentID: UUID)
+    case email(nodeID: UUID, emailID: UUID)
+    case mailFolder(nodeID: UUID, folderID: UUID)
+    case todo(nodeID: UUID)
+    case calendarEvent(nodeID: UUID, eventID: UUID)
+
+    var nodeID: UUID {
+        switch self {
+        case .heroImage(let id), .todo(let id): return id
+        case .attachment(let id, _), .email(let id, _), .mailFolder(let id, _), .calendarEvent(let id, _): return id
+        }
+    }
+}
+
+struct ResizeHandleHitZone {
+    var target: SelectedTopicItem
+    var rect: CGRect
+    var currentSize: Double
+    var aspectRatio: Double
+}
+
 struct NodeHitZones {
     var taskCheckboxRect: CGRect?
+    var todoCardRect: CGRect?
     var notesBadgeRect: CGRect?
     var linksBadgeRect: CGRect?
     var heroImageRect: CGRect?
     var attachmentThumbRects: [UUID: CGRect] = [:]
     var overflowFilesRect: CGRect?
-    var emailsBadgeRect: CGRect?
-    var foldersBadgeRect: CGRect?
-    var calendarBadgeRect: CGRect?
+    var emailRects: [UUID: CGRect] = [:]
+    var folderRects: [UUID: CGRect] = [:]
+    var calendarRects: [UUID: CGRect] = [:]
+    var activeResizeHandle: ResizeHandleHitZone?
 }
 
 @MainActor
@@ -35,7 +60,19 @@ final class MapCanvasRenderer {
 
     private static let dueDateFormatter: DateFormatter = {
         let df = DateFormatter()
-        df.dateFormat = "MMM d"
+        df.dateFormat = "MMM d, yyyy"
+        return df
+    }()
+
+    private static let dueDateTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "MMM d, yyyy · h:mm a"
+        return df
+    }()
+
+    private static let eventTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "h:mm a"
         return df
     }()
 
@@ -51,8 +88,7 @@ final class MapCanvasRenderer {
         selectedIDs: Set<UUID> = [],
         primarySelectedID: UUID? = nil,
         selectedRelationshipID: UUID? = nil,
-        selectedAttachmentID: UUID? = nil,
-        selectedHeroImageNodeID: UUID? = nil,
+        selectedTopicItem: SelectedTopicItem? = nil,
         hoveredNodeID: UUID? = nil,
         hoveredBadgeID: UUID? = nil,
         editingNodeID: UUID? = nil,
@@ -97,8 +133,7 @@ final class MapCanvasRenderer {
                 packageURL: packageURL,
                 selected: !isExport && selectedIDs.contains(nl.id),
                 isPrimary: !isExport && primarySelectedID == nl.id,
-                selectedAttachmentID: isExport ? nil : selectedAttachmentID,
-                isHeroImageSelected: !isExport && selectedHeroImageNodeID == nl.id,
+                selectedTopicItem: isExport ? nil : selectedTopicItem,
                 isHovered: !isExport && hoveredNodeID == nl.id,
                 isBadgeHovered: !isExport && hoveredBadgeID == nl.id,
                 isEditing: !isExport && editingNodeID == nl.id,
@@ -321,8 +356,7 @@ final class MapCanvasRenderer {
         packageURL: URL?,
         selected: Bool,
         isPrimary: Bool,
-        selectedAttachmentID: UUID?,
-        isHeroImageSelected: Bool,
+        selectedTopicItem: SelectedTopicItem?,
         isHovered: Bool,
         isBadgeHovered: Bool,
         isEditing: Bool,
@@ -443,7 +477,7 @@ final class MapCanvasRenderer {
                 height: max(12, rect.height - (pad.v + extraDiamondY) * 2)
             )
 
-            // Embedded image
+            // Embedded hero banner image
             if let imgMeta = node.image {
                 let iw = CGFloat(imgMeta.displayWidth)
                 let ih = CGFloat(imgMeta.displayHeight)
@@ -457,45 +491,53 @@ final class MapCanvasRenderer {
                     contentRect.origin.x += iw + 10
                     contentRect.size.width = max(12, contentRect.size.width - (iw + 10))
                 }
+                let heroSelected = (selectedTopicItem == .heroImage(nodeID: nl.id))
                 drawImageThumbnail(
                     ctx: ctx,
                     fileName: imgMeta.assetFileName,
                     packageURL: packageURL,
                     in: imgRect,
                     isDark: colors.isDark,
-                    isSelected: isHeroImageSelected
+                    isSelected: heroSelected
                 )
                 zones.heroImageRect = imgRect
+                if heroSelected && !isExport {
+                    let hr = drawResizeHandle(ctx: ctx, atBottomRightOf: imgRect)
+                    zones.activeResizeHandle = ResizeHandleHitZone(
+                        target: .heroImage(nodeID: nl.id),
+                        rect: hr,
+                        currentSize: imgMeta.displayWidth,
+                        aspectRatio: max(0.2, min(5.0, imgMeta.aspectRatio))
+                    )
+                }
             }
 
-            // Footer & Attachment Thumbnail Strip reservation
+            // Compute heights for every stacked section below title
             let hasNotes = TopicTextMeasurer.hasNotes(node)
             let hasLinks = !node.links.isEmpty
             let hasFiles = !node.attachments.isEmpty
             let hasEmails = !node.emails.isEmpty
             let hasFolders = !node.mailFolders.isEmpty
             let hasEvents = !node.calendarEvents.isEmpty
-            let hasDue = node.task?.dueDate != nil
-            let hasFooter = hasNotes || hasLinks || hasEmails || hasFolders || hasEvents || hasDue
+            let hasTodo = node.task != nil
+            let hasFooter = hasNotes || hasLinks
+
+            let thumbStripH: CGFloat = hasFiles ? ((node.attachments.prefix(4).map { CGFloat($0.resolvedHeight) }.max() ?? 34) + 8) : 0
+            let emailsH: CGFloat = hasEmails ? CGFloat(node.emails.count) * 44 : 0
+            let foldersH: CGFloat = hasFolders ? ((node.mailFolders.map { CGFloat($0.resolvedIconSize) + 20 }.max() ?? 52) + 6) : 0
+            let todoH: CGFloat = hasTodo ? ((node.task?.dueDate != nil ? 46 : 30) + 6) : 0
+            let eventsH: CGFloat = hasEvents ? CGFloat(node.calendarEvents.count) * 52 : 0
             let footerH: CGFloat = hasFooter ? 19 : 0
-            let thumbStripH: CGFloat = hasFiles ? 42 : 0
+
+            let totalExtrasH = thumbStripH + emailsH + foldersH + todoH + eventsH + footerH
             let titleRowRect = CGRect(
                 x: contentRect.minX,
                 y: contentRect.minY,
                 width: contentRect.width,
-                height: max(12, contentRect.height - footerH - thumbStripH)
+                height: max(16, contentRect.height - totalExtrasH)
             )
 
             var cursorX = titleRowRect.minX
-
-            // Task checkbox / progress circle
-            if let task = node.task {
-                let cbSize: CGFloat = 14
-                let cbRect = CGRect(x: cursorX, y: titleRowRect.midY - cbSize / 2, width: cbSize, height: cbSize)
-                drawTaskCheckbox(ctx: ctx, task: task, in: cbRect, accent: branchColor, isRoot: isRoot)
-                zones.taskCheckboxRect = cbRect.insetBy(dx: -3, dy: -3)
-                cursorX += cbSize + 6
-            }
 
             // Icons & markers
             for iconID in node.icons.prefix(5) {
@@ -522,8 +564,7 @@ final class MapCanvasRenderer {
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: f,
                 .foregroundColor: textColor,
-                .paragraphStyle: paragraph,
-                .strikethroughStyle: (node.task?.isDone == true) ? NSUnderlineStyle.single.rawValue : 0
+                .paragraphStyle: paragraph
             ]
             let textW = max(10, titleRowRect.maxX - cursorX)
             let measured = (node.title as NSString).boundingRect(
@@ -539,16 +580,19 @@ final class MapCanvasRenderer {
             )
             (node.title as NSString).draw(with: textRect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs)
 
-            // Attachment thumbnail strip (embedded = clean thumbnail; linked = thumbnail + paperclip badge)
+            var sectionY = titleRowRect.maxY + 4
+
+            // 1. Resizable Attachment Thumbnail Strip (embedded = clean; linked = paperclip badge)
             if hasFiles {
-                let stripY = contentRect.maxY - footerH - 36
                 var tx = contentRect.minX
-                let thumbSize: CGFloat = 34
+                let rowMaxH = node.attachments.prefix(4).map { CGFloat($0.resolvedHeight) }.max() ?? 34
                 let visible = Array(node.attachments.prefix(4))
                 for att in visible {
-                    let tr = CGRect(x: tx, y: stripY, width: thumbSize, height: thumbSize)
+                    let tw = CGFloat(att.resolvedWidth)
+                    let th = CGFloat(att.resolvedHeight)
+                    let tr = CGRect(x: tx, y: sectionY + (rowMaxH - th) / 2, width: tw, height: th)
                     let avail = DocumentAvailabilityCache.shared.availability(for: att, packageURL: packageURL)
-                    let isSelected = (selectedAttachmentID == att.id)
+                    let isSelected = (selectedTopicItem == .attachment(nodeID: nl.id, attachmentID: att.id))
                     let clip = CGPath(roundedRect: tr, cornerWidth: 6, cornerHeight: 6, transform: nil)
 
                     ctx.saveGState()
@@ -558,7 +602,7 @@ final class MapCanvasRenderer {
                     ctx.addPath(clip)
                     ctx.clip()
                     let thumb = AttachmentThumbnailCache.shared.thumbnail(for: att, resolvedURL: avail.url)
-                    thumb.draw(in: tr, from: .zero, operation: .sourceOver, fraction: avail.isAvailable ? 1.0 : 0.45, respectFlipped: true, hints: nil)
+                    drawAspectFit(image: thumb, in: tr, alpha: avail.isAvailable ? 1.0 : 0.45)
                     ctx.restoreGState()
 
                     ctx.addPath(clip)
@@ -573,7 +617,7 @@ final class MapCanvasRenderer {
 
                     // Linked files show a paperclip badge in the top-right corner; embedded files show NO paperclip
                     if att.storageMode == .linked {
-                        let br: CGFloat = 14
+                        let br: CGFloat = min(18, max(13, tw * 0.26))
                         let badgeRect = CGRect(x: tr.maxX - br + 3, y: tr.minY - 3, width: br, height: br)
                         let bp = CGPath(ellipseIn: badgeRect, transform: nil)
                         ctx.addPath(bp)
@@ -584,15 +628,25 @@ final class MapCanvasRenderer {
                         ctx.setLineWidth(1.2)
                         ctx.strokePath()
                         if let sym = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Linked file") {
-                            let cfg = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)
+                            let cfg = NSImage.SymbolConfiguration(pointSize: max(7, br * 0.52), weight: .bold)
                             if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: .white) {
-                                tinted.draw(in: badgeRect.insetBy(dx: 2.5, dy: 2.5))
+                                tinted.draw(in: badgeRect.insetBy(dx: br * 0.18, dy: br * 0.18))
                             }
                         }
                     }
 
+                    if isSelected && !isExport {
+                        let hr = drawResizeHandle(ctx: ctx, atBottomRightOf: tr)
+                        zones.activeResizeHandle = ResizeHandleHitZone(
+                            target: .attachment(nodeID: nl.id, attachmentID: att.id),
+                            rect: hr,
+                            currentSize: att.resolvedWidth,
+                            aspectRatio: max(0.35, min(3.0, att.aspectRatio ?? 1.0))
+                        )
+                    }
+
                     zones.attachmentThumbRects[att.id] = tr.insetBy(dx: -2, dy: -2)
-                    tx += thumbSize + 6
+                    tx += tw + 8
                 }
 
                 if node.attachments.count > 4 {
@@ -602,7 +656,7 @@ final class MapCanvasRenderer {
                         .foregroundColor: isRoot ? NSColor.white : NSColor.secondaryLabelColor
                     ]
                     let esz = (extra as NSString).size(withAttributes: eAttrs)
-                    let er = CGRect(x: tx, y: stripY + 7, width: max(22, esz.width + 8), height: 20)
+                    let er = CGRect(x: tx, y: sectionY + (rowMaxH - 20) / 2, width: max(22, esz.width + 8), height: 20)
                     let ep = CGPath(roundedRect: er, cornerWidth: 10, cornerHeight: 10, transform: nil)
                     ctx.addPath(ep)
                     ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.24) : NSColor.black.withAlphaComponent(0.08)).cgColor)
@@ -610,31 +664,232 @@ final class MapCanvasRenderer {
                     (extra as NSString).draw(at: CGPoint(x: er.midX - esz.width / 2, y: er.midY - esz.height / 2), withAttributes: eAttrs)
                     zones.overflowFilesRect = er.insetBy(dx: -2, dy: -2)
                 }
+                sectionY += rowMaxH + 8
             }
 
-            // Footer badges
+            // 2. Embedded Email Cards (bigger 28x28pt envelope icon — >250% larger!)
+            for email in node.emails {
+                let er = CGRect(x: contentRect.minX, y: sectionY, width: contentRect.width, height: 38)
+                let isSelected = (selectedTopicItem == .email(nodeID: nl.id, emailID: email.id))
+                let ep = CGPath(roundedRect: er, cornerWidth: 7, cornerHeight: 7, transform: nil)
+                ctx.addPath(ep)
+                ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.18) : NSColor(hex: "#EEF2FF")!).cgColor)
+                ctx.fillPath()
+                ctx.addPath(ep)
+                ctx.setStrokeColor((isSelected ? NSColor.controlAccentColor : (isRoot ? NSColor.white.withAlphaComponent(0.4) : NSColor(hex: "#C7D2FE")!)).cgColor)
+                ctx.setLineWidth(isSelected ? 2.2 : 1.0)
+                ctx.strokePath()
+
+                let iconRect = CGRect(x: er.minX + 7, y: er.midY - 12, width: 28, height: 24)
+                if let sym = NSImage(systemSymbolName: "envelope.fill", accessibilityDescription: "Email") {
+                    let cfg = NSImage.SymbolConfiguration(pointSize: 22, weight: .regular)
+                    if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: isRoot ? .white : .systemIndigo) {
+                        drawAspectFit(image: tinted, in: iconRect, alpha: 1.0)
+                    }
+                }
+
+                let textX = iconRect.maxX + 8
+                let maxTW = max(20, er.maxX - textX - 8)
+                let titlePara = NSMutableParagraphStyle()
+                titlePara.lineBreakMode = .byTruncatingTail
+                let tAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                    .foregroundColor: isRoot ? NSColor.white : NSColor(hex: "#1E1B4B")!,
+                    .paragraphStyle: titlePara
+                ]
+                (email.subject as NSString).draw(in: CGRect(x: textX, y: er.minY + 6, width: maxTW, height: 14), withAttributes: tAttrs)
+
+                var metaParts: [String] = []
+                if !email.fromName.isEmpty { metaParts.append(email.fromName) }
+                if let d = email.date { metaParts.append(dueDateFormatter.string(from: d)) }
+                let metaText = metaParts.joined(separator: " · ")
+                let mAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
+                    .foregroundColor: isRoot ? NSColor.white.withAlphaComponent(0.8) : NSColor(hex: "#4F46E5")!,
+                    .paragraphStyle: titlePara
+                ]
+                (metaText as NSString).draw(in: CGRect(x: textX, y: er.minY + 21, width: maxTW, height: 12), withAttributes: mAttrs)
+
+                zones.emailRects[email.id] = er
+                sectionY += 44
+            }
+
+            // 3. Embedded Mail Folders (horizontal row: resizable folder icon + folder name label)
+            if hasFolders {
+                var fx = contentRect.minX
+                let maxFolderH = node.mailFolders.map { CGFloat($0.resolvedIconSize) + 20 }.max() ?? 52
+                for folder in node.mailFolders {
+                    let iconSz = CGFloat(folder.resolvedIconSize)
+                    let labelAttrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 10, weight: .medium),
+                        .foregroundColor: isRoot ? NSColor.white : colors.nodeText
+                    ]
+                    let nameW = min(110, ceil((folder.name as NSString).size(withAttributes: labelAttrs).width) + 10)
+                    let tileW = max(iconSz + 14, nameW)
+                    let tileH = iconSz + 20
+                    let fr = CGRect(x: fx, y: sectionY, width: tileW, height: tileH)
+                    let isSelected = (selectedTopicItem == .mailFolder(nodeID: nl.id, folderID: folder.id))
+
+                    if isSelected {
+                        let selPath = CGPath(roundedRect: fr, cornerWidth: 6, cornerHeight: 6, transform: nil)
+                        ctx.addPath(selPath)
+                        ctx.setFillColor(NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor)
+                        ctx.fillPath()
+                        ctx.addPath(selPath)
+                        ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+                        ctx.setLineWidth(2.0)
+                        ctx.strokePath()
+                    }
+
+                    let iconRect = CGRect(x: fr.midX - iconSz / 2, y: fr.minY + 2, width: iconSz, height: iconSz)
+                    let symName = folder.isLabel ? "tag.fill" : "folder.fill"
+                    let tint: NSColor = isRoot ? .white : (folder.isLabel ? .systemTeal : .systemBlue)
+                    if let sym = NSImage(systemSymbolName: symName, accessibilityDescription: folder.name) {
+                        let cfg = NSImage.SymbolConfiguration(pointSize: iconSz * 0.85, weight: .regular)
+                        if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: tint) {
+                            drawAspectFit(image: tinted, in: iconRect, alpha: 1.0)
+                        }
+                    }
+
+                    let lPara = NSMutableParagraphStyle()
+                    lPara.alignment = .center
+                    lPara.lineBreakMode = .byTruncatingTail
+                    var centeredAttrs = labelAttrs
+                    centeredAttrs[.paragraphStyle] = lPara
+                    (folder.name as NSString).draw(
+                        in: CGRect(x: fr.minX + 3, y: iconRect.maxY + 2, width: fr.width - 6, height: 14),
+                        withAttributes: centeredAttrs
+                    )
+
+                    if isSelected && !isExport {
+                        let hr = drawResizeHandle(ctx: ctx, atBottomRightOf: fr)
+                        zones.activeResizeHandle = ResizeHandleHitZone(
+                            target: .mailFolder(nodeID: nl.id, folderID: folder.id),
+                            rect: hr,
+                            currentSize: folder.resolvedIconSize,
+                            aspectRatio: 1.0
+                        )
+                    }
+
+                    zones.folderRects[folder.id] = fr
+                    fx += tileW + 8
+                }
+                sectionY += maxFolderH + 6
+            }
+
+            // 4. Cream To-Do Card (checkbox + headline left-aligned + optional deadline next line)
+            if let task = node.task {
+                let cardH: CGFloat = task.dueDate != nil ? 46 : 30
+                let tr = CGRect(x: contentRect.minX, y: sectionY, width: contentRect.width, height: cardH)
+                let isSelected = (selectedTopicItem == .todo(nodeID: nl.id))
+                let tp = CGPath(roundedRect: tr, cornerWidth: 7, cornerHeight: 7, transform: nil)
+                ctx.addPath(tp)
+                ctx.setFillColor(NSColor(hex: "#FBF3DC")!.cgColor)
+                ctx.fillPath()
+                ctx.addPath(tp)
+                ctx.setStrokeColor((isSelected ? NSColor.controlAccentColor : NSColor(hex: "#DECFA8")!).cgColor)
+                ctx.setLineWidth(isSelected ? 2.2 : 1.1)
+                ctx.strokePath()
+
+                let cbSize: CGFloat = 15
+                let cbRect = CGRect(x: tr.minX + 8, y: tr.minY + (task.dueDate != nil ? 8 : (cardH - cbSize) / 2), width: cbSize, height: cbSize)
+                drawTaskCheckbox(ctx: ctx, task: task, in: cbRect, accent: NSColor(hex: "#8A6D2F")!, isRoot: false)
+                zones.taskCheckboxRect = cbRect.insetBy(dx: -4, dy: -4)
+
+                let textX = cbRect.maxX + 7
+                let syncSpace: CGFloat = (task.pilotMailTodoID?.isEmpty == false) ? 18 : 6
+                let maxTW = max(20, tr.maxX - textX - syncSpace)
+                let headline = (task.pilotMailTodoTitle?.isEmpty == false) ? task.pilotMailTodoTitle! : node.title
+                let para = NSMutableParagraphStyle()
+                para.alignment = .left
+                para.lineBreakMode = .byTruncatingTail
+                let hAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+                    .foregroundColor: task.isDone ? NSColor(hex: "#7A705A")! : NSColor(hex: "#262015")!,
+                    .paragraphStyle: para,
+                    .strikethroughStyle: task.isDone ? NSUnderlineStyle.single.rawValue : 0
+                ]
+                (headline as NSString).draw(in: CGRect(x: textX, y: cbRect.minY, width: maxTW, height: 15), withAttributes: hAttrs)
+
+                if task.pilotMailTodoID?.isEmpty == false,
+                   let syncSym = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Synced with PilotMail") {
+                    syncSym.tinted(with: .systemIndigo).draw(in: CGRect(x: tr.maxX - 18, y: cbRect.minY + 1, width: 12, height: 12))
+                }
+
+                if let due = task.dueDate {
+                    let isOverdue = !task.isDone && due < Date()
+                    let comps = Calendar.current.dateComponents([.hour, .minute], from: due)
+                    let hasTime = (comps.hour ?? 0) != 0 || (comps.minute ?? 0) != 0
+                    let dueStr = hasTime ? dueDateTimeFormatter.string(from: due) : dueDateFormatter.string(from: due)
+                    let dAttrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 10, weight: isOverdue ? .semibold : .regular),
+                        .foregroundColor: isOverdue ? NSColor.systemRed : NSColor(hex: "#6B5B3E")!,
+                        .paragraphStyle: para
+                    ]
+                    (dueStr as NSString).draw(in: CGRect(x: textX, y: cbRect.maxY + 3, width: max(20, tr.maxX - textX - 8), height: 14), withAttributes: dAttrs)
+                }
+
+                zones.todoCardRect = tr
+                sectionY += cardH + 6
+            }
+
+            // 5. Distinct Calendar Event Cards (icon left + title + date/time next line, left-aligned)
+            for ev in node.calendarEvents {
+                let cr = CGRect(x: contentRect.minX, y: sectionY, width: contentRect.width, height: 46)
+                let isSelected = (selectedTopicItem == .calendarEvent(nodeID: nl.id, eventID: ev.id))
+                let cp = CGPath(roundedRect: cr, cornerWidth: 7, cornerHeight: 7, transform: nil)
+                ctx.addPath(cp)
+                ctx.setFillColor(NSColor(hex: "#EEF0FB")!.cgColor)
+                ctx.fillPath()
+                ctx.addPath(cp)
+                ctx.setStrokeColor((isSelected ? NSColor.controlAccentColor : NSColor(hex: "#CBD0EC")!).cgColor)
+                ctx.setLineWidth(isSelected ? 2.2 : 1.1)
+                ctx.strokePath()
+
+                let iconRect = CGRect(x: cr.minX + 8, y: cr.midY - 9, width: 18, height: 18)
+                let symName = ev.linkWholeSeries ? "repeat.circle.fill" : "calendar"
+                if let sym = NSImage(systemSymbolName: symName, accessibilityDescription: "Calendar Event") {
+                    let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+                    if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: .systemPurple) {
+                        drawAspectFit(image: tinted, in: iconRect, alpha: 1.0)
+                    }
+                }
+
+                let textX = iconRect.maxX + 8
+                let maxTW = max(20, cr.maxX - textX - 8)
+                let para = NSMutableParagraphStyle()
+                para.alignment = .left
+                para.lineBreakMode = .byTruncatingTail
+                let tAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+                    .foregroundColor: NSColor(hex: "#1C1F33")!,
+                    .paragraphStyle: para
+                ]
+                (ev.title as NSString).draw(in: CGRect(x: textX, y: cr.minY + 7, width: maxTW, height: 15), withAttributes: tAttrs)
+
+                let datePart = dueDateFormatter.string(from: ev.start)
+                let timePart: String
+                if ev.allDay {
+                    timePart = "All Day"
+                } else {
+                    timePart = "\(eventTimeFormatter.string(from: ev.start)) – \(eventTimeFormatter.string(from: ev.end))"
+                }
+                let fullWhen = "\(datePart) · \(timePart)\(ev.linkWholeSeries ? " · Series" : "")"
+                let wAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 10, weight: .regular),
+                    .foregroundColor: NSColor(hex: "#4C4E78")!,
+                    .paragraphStyle: para
+                ]
+                (fullWhen as NSString).draw(in: CGRect(x: textX, y: cr.minY + 25, width: maxTW, height: 14), withAttributes: wAttrs)
+
+                zones.calendarRects[ev.id] = cr
+                sectionY += 52
+            }
+
+            // 6. Compact Footer badges (notes & web/topic links only)
             if hasFooter {
                 let fy = contentRect.maxY - 16
                 var fx = contentRect.minX
-
-                if let due = node.task?.dueDate {
-                    let isOverdue = !(node.task?.isDone == true) && due < Calendar.current.startOfDay(for: Date())
-                    let label = dueDateFormatter.string(from: due)
-                    let badgeColor = isOverdue ? NSColor.systemRed : (isRoot ? NSColor.white.withAlphaComponent(0.28) : branchColor.withAlphaComponent(0.16))
-                    let fgColor = isOverdue ? NSColor.white : (isRoot ? NSColor.white : branchColor)
-                    let dAttrs: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
-                        .foregroundColor: fgColor
-                    ]
-                    let sz = (label as NSString).size(withAttributes: dAttrs)
-                    let dr = CGRect(x: fx, y: fy, width: sz.width + 10, height: 15)
-                    let dp = CGPath(roundedRect: dr, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
-                    ctx.addPath(dp)
-                    ctx.setFillColor(badgeColor.cgColor)
-                    ctx.fillPath()
-                    (label as NSString).draw(at: CGPoint(x: dr.minX + 5, y: dr.midY - sz.height / 2), withAttributes: dAttrs)
-                    fx += dr.width + 6
-                }
 
                 if hasNotes {
                     let nr = CGRect(x: fx, y: fy, width: 15, height: 15)
@@ -653,25 +908,6 @@ final class MapCanvasRenderer {
                         sym.tinted(with: tint).draw(in: lr.insetBy(dx: 1, dy: 1))
                     }
                     zones.linksBadgeRect = lr.insetBy(dx: -3, dy: -3)
-                    fx += 19
-                }
-
-                if hasEmails {
-                    let pill = drawCountPill(ctx: ctx, x: fx, y: fy, symbol: "envelope.fill", count: node.emails.count, tint: isRoot ? .white : .systemIndigo, isRoot: isRoot)
-                    zones.emailsBadgeRect = pill.insetBy(dx: -3, dy: -3)
-                    fx += pill.width + 5
-                }
-
-                if hasFolders {
-                    let pill = drawCountPill(ctx: ctx, x: fx, y: fy, symbol: "folder.fill", count: node.mailFolders.count, tint: isRoot ? .white : .systemTeal, isRoot: isRoot)
-                    zones.foldersBadgeRect = pill.insetBy(dx: -3, dy: -3)
-                    fx += pill.width + 5
-                }
-
-                if hasEvents {
-                    let pill = drawCountPill(ctx: ctx, x: fx, y: fy, symbol: "calendar", count: node.calendarEvents.count, tint: isRoot ? .white : .systemPurple, isRoot: isRoot)
-                    zones.calendarBadgeRect = pill.insetBy(dx: -3, dy: -3)
-                    fx += pill.width + 5
                 }
             }
         }
@@ -768,6 +1004,54 @@ final class MapCanvasRenderer {
         }
         (label as NSString).draw(at: CGPoint(x: rect.minX + 15.5, y: rect.midY - sz.height / 2), withAttributes: attrs)
         return rect
+    }
+
+    private static func drawAspectFit(image: NSImage, in rect: CGRect, alpha: CGFloat) {
+        let imgSize = image.size
+        guard imgSize.width > 0, imgSize.height > 0 else {
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
+            return
+        }
+        let scale = min(rect.width / imgSize.width, rect.height / imgSize.height)
+        let drawW = imgSize.width * scale
+        let drawH = imgSize.height * scale
+        let dest = CGRect(
+            x: rect.midX - drawW / 2,
+            y: rect.midY - drawH / 2,
+            width: drawW,
+            height: drawH
+        )
+        image.draw(in: dest, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
+    }
+
+    @discardableResult
+    private static func drawResizeHandle(ctx: CGContext, atBottomRightOf rect: CGRect) -> CGRect {
+        let size: CGFloat = 11
+        let hr = CGRect(x: rect.maxX - size / 2 - 1, y: rect.maxY - size / 2 - 1, width: size, height: size)
+        let hp = CGPath(roundedRect: hr, cornerWidth: 3, cornerHeight: 3, transform: nil)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: NSColor.black.withAlphaComponent(0.28).cgColor)
+        ctx.addPath(hp)
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.addPath(hp)
+        ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+        ctx.setLineWidth(1.8)
+        ctx.strokePath()
+
+        // Classic diagonal resize grip lines inside bottom-right handle
+        ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.9).cgColor)
+        ctx.setLineWidth(1.1)
+        ctx.setLineCap(.round)
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: hr.minX + 3.2, y: hr.maxY - 2.6))
+        ctx.addLine(to: CGPoint(x: hr.maxX - 2.6, y: hr.minY + 3.2))
+        ctx.move(to: CGPoint(x: hr.minX + 6.0, y: hr.maxY - 2.6))
+        ctx.addLine(to: CGPoint(x: hr.maxX - 2.6, y: hr.minY + 6.0))
+        ctx.strokePath()
+        return hr
     }
 
     private static func drawImageThumbnail(ctx: CGContext, fileName: String, packageURL: URL?, in rect: CGRect, isDark: Bool, isSelected: Bool) {

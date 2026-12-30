@@ -585,6 +585,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
     public var dueDate: Date?
     public var pilotMailTodoID: String?
     public var pilotMailTodoTitle: String?
+    public var notes: String?
 
     public init(
         isDone: Bool = false,
@@ -593,7 +594,8 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         startDate: Date? = nil,
         dueDate: Date? = nil,
         pilotMailTodoID: String? = nil,
-        pilotMailTodoTitle: String? = nil
+        pilotMailTodoTitle: String? = nil,
+        notes: String? = nil
     ) {
         self.isDone = isDone
         self.priority = priority
@@ -602,6 +604,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         self.dueDate = dueDate
         self.pilotMailTodoID = pilotMailTodoID
         self.pilotMailTodoTitle = pilotMailTodoTitle
+        self.notes = notes
     }
 }
 
@@ -745,6 +748,11 @@ public struct LinkedMailFolderRef: Codable, Equatable, Identifiable, Sendable {
     public var path: String
     public var isLabel: Bool
     public var addedAt: Date
+    public var iconSize: Double?
+
+    public var resolvedIconSize: Double {
+        max(20.0, min(96.0, iconSize ?? 32.0))
+    }
 
     public init(
         id: UUID = UUID(),
@@ -752,7 +760,8 @@ public struct LinkedMailFolderRef: Codable, Equatable, Identifiable, Sendable {
         name: String,
         path: String,
         isLabel: Bool = false,
-        addedAt: Date = Date()
+        addedAt: Date = Date(),
+        iconSize: Double? = nil
     ) {
         self.id = id
         self.account = account
@@ -760,6 +769,22 @@ public struct LinkedMailFolderRef: Codable, Equatable, Identifiable, Sendable {
         self.path = path
         self.isLabel = isLabel
         self.addedAt = addedAt
+        self.iconSize = iconSize
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, account, name, path, isLabel, addedAt, iconSize
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        account = try c.decodeIfPresent(String.self, forKey: .account) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Folder"
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? name
+        isLabel = try c.decodeIfPresent(Bool.self, forKey: .isLabel) ?? false
+        addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
+        iconSize = try c.decodeIfPresent(Double.self, forKey: .iconSize)
     }
 }
 
@@ -841,6 +866,17 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
     public var networkServerURL: String?
     public var fileSizeBytes: Int64?
     public var addedAt: Date
+    public var displayWidth: Double?
+    public var aspectRatio: Double?
+
+    public var resolvedWidth: Double {
+        max(24.0, min(320.0, displayWidth ?? 38.0))
+    }
+
+    public var resolvedHeight: Double {
+        let ratio = max(0.35, min(3.0, aspectRatio ?? 1.0))
+        return max(24.0, resolvedWidth / ratio)
+    }
 
     public init(
         id: UUID = UUID(),
@@ -855,7 +891,9 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
         volumeKind: VolumeKind = .local,
         networkServerURL: String? = nil,
         fileSizeBytes: Int64? = nil,
-        addedAt: Date = Date()
+        addedAt: Date = Date(),
+        displayWidth: Double? = nil,
+        aspectRatio: Double? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -870,11 +908,14 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
         self.networkServerURL = networkServerURL
         self.fileSizeBytes = fileSizeBytes
         self.addedAt = addedAt
+        self.displayWidth = displayWidth
+        self.aspectRatio = aspectRatio
     }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, storageMode, displayName, fileExtension, relativePath, externalPath
         case bookmarkBase64, volumeName, volumeKind, networkServerURL, fileSizeBytes, addedAt
+        case displayWidth, aspectRatio
     }
 
     public init(from decoder: Decoder) throws {
@@ -899,6 +940,8 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
         networkServerURL = try c.decodeIfPresent(String.self, forKey: .networkServerURL)
         fileSizeBytes = try c.decodeIfPresent(Int64.self, forKey: .fileSizeBytes)
         addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
+        displayWidth = try c.decodeIfPresent(Double.self, forKey: .displayWidth)
+        aspectRatio = try c.decodeIfPresent(Double.self, forKey: .aspectRatio)
     }
 }
 

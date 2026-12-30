@@ -194,6 +194,9 @@ struct ContentView: View {
         .sheet(item: Bindable(doc).activeMailFolderBrowser) { browser in
             MailFolderBrowserSheet(controller: doc, browser: browser)
         }
+        .sheet(item: Bindable(doc).activeTodoEditor) { editor in
+            TodoEditorSheet(controller: doc, nodeID: editor.nodeID)
+        }
         .alert("PilotMap", isPresented: Binding(
             get: { library.lastError != nil },
             set: { if !$0 { library.lastError = nil } }
@@ -421,11 +424,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "5"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "6"
     }
 
     private var saveDotColor: Color {

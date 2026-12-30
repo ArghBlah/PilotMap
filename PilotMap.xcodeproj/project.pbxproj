@@ -43,6 +43,7 @@
 		E2481AACC7603C429DE6E691 /* PilotMapCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		EF65D211A8993F3BFE6BC113 /* OfficeDocumentCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8DDDF018B1E474BCA88DEE /* OfficeDocumentCodec.swift */; };
 		F51423696618E17D42E430B7 /* AttachmentThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7508B763261BB4766758812C /* AttachmentThumbnailCache.swift */; };
+		FF271BEF162ECBD19DDD743D /* TodoEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB02E778271E2B0EFA374B2 /* TodoEditorSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -117,6 +118,7 @@
 		C00EA693530418371F606C41 /* MapDocumentController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapDocumentController.swift; sourceTree = "<group>"; };
 		C720A13E6365F9565CC1F21D /* PilotMailBridgeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMailBridgeClient.swift; sourceTree = "<group>"; };
 		D43B3E094847820CCA23EBC3 /* LayoutEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEngine.swift; sourceTree = "<group>"; };
+		DAB02E778271E2B0EFA374B2 /* TodoEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoEditorSheet.swift; sourceTree = "<group>"; };
 		DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryManager.swift; sourceTree = "<group>"; };
 		E15265B61A63AD182E0AC810 /* MiniMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniMapView.swift; sourceTree = "<group>"; };
 		E460D5A4C99D08660140A4D4 /* MapModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapModels.swift; sourceTree = "<group>"; };
@@ -169,6 +171,7 @@
 				8E22A34AF2964408F915C7E6 /* PilotMailPickerSheet.swift */,
 				4120CC10A8C652AC16279D89 /* PilotMapApp.swift */,
 				28029343336242E9A1502B39 /* ThemeEditorSheet.swift */,
+				DAB02E778271E2B0EFA374B2 /* TodoEditorSheet.swift */,
 				6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */,
 			);
 			path = PilotMap;
@@ -348,6 +351,7 @@
 				BABBABAC54AA9C9516CC5A21 /* PilotMailPickerSheet.swift in Sources */,
 				9B7287301DB2F1158CFD24DC /* PilotMapApp.swift in Sources */,
 				AB966270896D7401BB89B5EE /* ThemeEditorSheet.swift in Sources */,
+				FF271BEF162ECBD19DDD743D /* TodoEditorSheet.swift in Sources */,
 				402B9B021F5309838AA67A77 /* TopicTextMeasurer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

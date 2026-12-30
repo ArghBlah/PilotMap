@@ -528,6 +528,14 @@ extension MindMapData {
         }
     }
 
+    public mutating func updateMailFolder(_ folder: LinkedMailFolderRef, on nodeID: UUID) {
+        guard var node = nodes[nodeID],
+              let idx = node.mailFolders.firstIndex(where: { $0.id == folder.id }) else { return }
+        node.mailFolders[idx] = folder
+        nodes[nodeID] = node
+        modifiedAt = Date()
+    }
+
     public mutating func addCalendarEvent(_ event: LinkedCalendarEventRef, to nodeID: UUID) {
         guard var node = nodes[nodeID] else { return }
         let alreadyExists = node.calendarEvents.contains { existing in

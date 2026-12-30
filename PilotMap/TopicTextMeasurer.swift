@@ -54,8 +54,13 @@ enum TopicTextMeasurer {
 
     static func measure(_ node: TopicNode, depth: Int) -> Size2D {
         let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")"
-        let imgKey = node.image.map { "\($0.displayWidth)x\($0.displayHeight)-\($0.placement.rawValue)" } ?? ""
-        let metaKey = "\(node.icons.count)|\(node.task != nil ? (node.task?.dueDate != nil ? "td" : "t") : "")|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count)|\(node.emails.count)|\(node.mailFolders.count)|\(node.calendarEvents.count)"
+        let imgKey = node.image.map { "\($0.displayWidth.rounded())x\($0.displayHeight.rounded())-\($0.placement.rawValue)" } ?? ""
+        let attKey = node.attachments.prefix(4).map { "\($0.resolvedWidth.rounded())x\($0.resolvedHeight.rounded())" }.joined(separator: ",")
+        let folderKey = node.mailFolders.map { "\($0.resolvedIconSize.rounded()):\($0.name)" }.joined(separator: ",")
+        let taskKey = node.task.map { t in "t:\(t.dueDate != nil ? 1 : 0):\((t.pilotMailTodoTitle ?? "").count)" } ?? ""
+        let emailKey = "e:\(node.emails.count):\(node.emails.map(\.subject.count).reduce(0, +))"
+        let calKey = "c:\(node.calendarEvents.count):\(node.calendarEvents.map(\.title.count).reduce(0, +))"
+        let metaKey = "\(node.icons.count)|\(taskKey)|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count):\(attKey)|\(folderKey)|\(emailKey)|\(calKey)"
         let key = "\(depth)|\(styleKey)|\(imgKey)|\(metaKey)|\(node.title)"
         if let cached = cache[key] { return cached }
 
@@ -81,39 +86,68 @@ enum TopicTextMeasurer {
         var contentW = max(depth == 0 ? 88 : 42, ceil(rect.width) + 4)
         var contentH = max(depth == 0 ? 22 : 16, ceil(rect.height))
 
-        // Inline icons & task checkbox row width
-        var leadingRowW: CGFloat = 0
-        if node.task != nil {
-            leadingRowW += 20
-        }
+        // Inline icons row width (To-Do now has its own dedicated cream card below!)
         if !node.icons.isEmpty {
-            leadingRowW += CGFloat(min(node.icons.count, 5)) * 17 + 4
+            contentW += CGFloat(min(node.icons.count, 5)) * 17 + 4
         }
-        contentW += leadingRowW
 
-        // Attachment thumbnail strip (embedded without paperclip, linked with paperclip badge)
+        // 1. Attachment thumbnail strip (resizable, aspect-preserving)
         if !node.attachments.isEmpty {
-            let visibleCount = min(node.attachments.count, 4)
-            let stripW = CGFloat(visibleCount) * 40.0 + (node.attachments.count > 4 ? 26.0 : 0.0)
+            let visible = node.attachments.prefix(4)
+            let stripW = visible.reduce(CGFloat(0)) { $0 + CGFloat($1.resolvedWidth) + 8 } + (node.attachments.count > 4 ? 28 : 0)
+            let stripH = (visible.map { CGFloat($0.resolvedHeight) }.max() ?? 34) + 8
             contentW = max(contentW, stripW)
-            contentH += 42.0
+            contentH += stripH
         }
 
-        // Metadata footer strip (due date, notes, links, emails, mail folders, calendar events)
-        let showFooter = hasNotes(node) || !node.links.isEmpty || !node.emails.isEmpty || !node.mailFolders.isEmpty || !node.calendarEvents.isEmpty || (node.task?.dueDate != nil)
-        var footerW: CGFloat = 0
+        // 2. Embedded email cards (large 28pt envelope icon + subject + sender/date)
+        if !node.emails.isEmpty {
+            contentW = max(contentW, 200)
+            contentH += CGFloat(node.emails.count) * 44
+        }
+
+        // 3. Embedded mail folders (horizontal row of resizable icon + folder name label)
+        if !node.mailFolders.isEmpty {
+            let rowW = node.mailFolders.reduce(CGFloat(0)) { acc, folder in
+                let iconSz = CGFloat(folder.resolvedIconSize)
+                let labelW = min(110, ceil((folder.name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium)]).width) + 10)
+                return acc + max(iconSz + 14, labelW) + 8
+            }
+            let maxFolderH = (node.mailFolders.map { CGFloat($0.resolvedIconSize) + 20 }.max() ?? 52) + 6
+            contentW = max(contentW, rowW)
+            contentH += maxFolderH
+        }
+
+        // 4. Cream To-Do card (checkbox + headline + optional deadline on next line)
+        if let task = node.task {
+            let headline = (task.pilotMailTodoTitle?.isEmpty == false) ? task.pilotMailTodoTitle! : node.title
+            let hSize = (headline as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)])
+            let cardW = min(280, max(195, hSize.width + 54))
+            contentW = max(contentW, cardW)
+            contentH += (task.dueDate != nil ? 46 : 30) + 6
+        }
+
+        // 5. Distinct Calendar event cards (icon left + title + date/time next line)
+        if !node.calendarEvents.isEmpty {
+            let maxEventW = node.calendarEvents.map { ev in
+                let tw = (ev.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]).width
+                return min(280, max(205, tw + 46))
+            }.max() ?? 205
+            contentW = max(contentW, maxEventW)
+            contentH += CGFloat(node.calendarEvents.count) * 52
+        }
+
+        // 6. Compact footer strip (notes & web/topic links only)
+        let showFooter = hasNotes(node) || !node.links.isEmpty
         if showFooter {
-            if node.task?.dueDate != nil { footerW += 58 }
-            if hasNotes(node) { footerW += 18 }
-            if !node.links.isEmpty { footerW += 18 }
-            if !node.emails.isEmpty { footerW += 30 }
-            if !node.mailFolders.isEmpty { footerW += 30 }
-            if !node.calendarEvents.isEmpty { footerW += 30 }
+            var footerW: CGFloat = 0
+            if hasNotes(node) { footerW += 20 }
+            if !node.links.isEmpty { footerW += 20 }
             contentW = max(contentW, footerW)
             contentH += 19
         }
 
-        // Embedded image
+        // Embedded hero banner image
         if let img = node.image {
             let iw = CGFloat(img.displayWidth)
             let ih = CGFloat(img.displayHeight)

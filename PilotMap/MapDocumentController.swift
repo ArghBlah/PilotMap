@@ -66,10 +66,10 @@ final class MapDocumentController {
     var showPilotMailPicker: Bool = false
     var activeEmailReader: ActiveEmailReader?
     var activeMailFolderBrowser: ActiveMailFolderBrowser?
+    var activeTodoEditor: ActiveTodoEditor?
 
-    // Thumbnail / Hero Image selection for Spacebar Quick Look
-    var selectedAttachmentID: UUID?
-    var selectedHeroImageNodeID: UUID?
+    // Unified selection for inline topic elements (1-click select, double-click / Space open, Delete removes ONLY this item)
+    var selectedTopicItem: SelectedTopicItem?
 
     // Interactive modes
     var isConnectingRelationship: Bool = false
@@ -149,8 +149,7 @@ final class MapDocumentController {
         map = newMap
         packageURL = url
         selectedRelationshipID = nil
-        selectedAttachmentID = nil
-        selectedHeroImageNodeID = nil
+        selectedTopicItem = nil
         isConnectingRelationship = false
         relationshipSourceID = nil
         editingNodeID = nil
@@ -236,8 +235,7 @@ final class MapDocumentController {
     func select(_ id: UUID, extending: Bool = false) {
         guard map.nodes[id] != nil else { return }
         selectedRelationshipID = nil
-        selectedAttachmentID = nil
-        selectedHeroImageNodeID = nil
+        selectedTopicItem = nil
         if extending {
             if selectedIDs.contains(id) {
                 if selectedIDs.count > 1 {
@@ -258,46 +256,90 @@ final class MapDocumentController {
 
     func selectRelationship(_ id: UUID) {
         guard map.relationships.contains(where: { $0.id == id }) else { return }
-        selectedAttachmentID = nil
-        selectedHeroImageNodeID = nil
+        selectedTopicItem = nil
         selectedRelationshipID = id
         showInspector = true
     }
 
-    func selectAttachment(_ attachmentID: UUID, on nodeID: UUID) {
-        selectedAttachmentID = attachmentID
-        selectedHeroImageNodeID = nil
+    func selectTopicItem(_ item: SelectedTopicItem) {
+        selectedTopicItem = item
         selectedRelationshipID = nil
-        selectedIDs = [nodeID]
-        primarySelectedID = nodeID
-    }
-
-    func selectHeroImage(on nodeID: UUID) {
-        selectedHeroImageNodeID = nodeID
-        selectedAttachmentID = nil
-        selectedRelationshipID = nil
-        selectedIDs = [nodeID]
-        primarySelectedID = nodeID
+        let ownerID = item.nodeID
+        selectedIDs = [ownerID]
+        primarySelectedID = ownerID
     }
 
     func clearPreviewSelection() {
-        selectedAttachmentID = nil
-        selectedHeroImageNodeID = nil
+        selectedTopicItem = nil
     }
 
-    func selectedQuickLookURL() -> URL? {
-        if let attID = selectedAttachmentID,
-           let nodeID = primarySelectedID,
-           let att = map.nodes[nodeID]?.attachments.first(where: { $0.id == attID }) {
-            return DocumentLinkResolver.resolve(att, packageURL: packageURL).availability.url
-        }
-        if let heroNodeID = selectedHeroImageNodeID,
-           let fileName = map.nodes[heroNodeID]?.image?.assetFileName,
-           let pkg = packageURL {
+    /// Opens the currently selected inline topic item.
+    /// Returns a file URL if macOS Quick Look should be toggled; otherwise performs the open action directly.
+    func openSelectedTopicItem() -> URL? {
+        guard let item = selectedTopicItem else { return nil }
+        switch item {
+        case .heroImage(let nodeID):
+            guard let fileName = map.nodes[nodeID]?.image?.assetFileName, let pkg = packageURL else { return nil }
             let url = MapPackageStore.assetURL(for: fileName, in: pkg)
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        case .attachment(let nodeID, let attID):
+            guard let att = map.nodes[nodeID]?.attachments.first(where: { $0.id == attID }) else { return nil }
+            return DocumentLinkResolver.resolve(att, packageURL: packageURL).availability.url
+        case .email(let nodeID, let emailID):
+            if let em = map.nodes[nodeID]?.emails.first(where: { $0.id == emailID }) {
+                openEmailReader(for: em, on: nodeID)
+            }
+            return nil
+        case .mailFolder(let nodeID, let folderID):
+            if let folder = map.nodes[nodeID]?.mailFolders.first(where: { $0.id == folderID }) {
+                openMailFolderBrowser(for: folder, on: nodeID)
+            }
+            return nil
+        case .todo(let nodeID):
+            if map.nodes[nodeID]?.task != nil {
+                activeTodoEditor = ActiveTodoEditor(nodeID: nodeID)
+            }
+            return nil
+        case .calendarEvent(let nodeID, let eventID):
+            if let ev = map.nodes[nodeID]?.calendarEvents.first(where: { $0.id == eventID }) {
+                openCalendarEventInPilotMail(ev)
+            }
+            return nil
         }
-        return nil
+    }
+
+    func previewItemResize(_ item: SelectedTopicItem, newPrimarySize: Double) {
+        var working = map
+        switch item {
+        case .heroImage(let nodeID):
+            guard var node = working.nodes[nodeID], var img = node.image else { return }
+            img.displayWidth = max(48.0, min(420.0, newPrimarySize))
+            node.image = img
+            working.nodes[nodeID] = node
+        case .attachment(let nodeID, let attID):
+            guard var node = working.nodes[nodeID],
+                  let idx = node.attachments.firstIndex(where: { $0.id == attID }) else { return }
+            node.attachments[idx].displayWidth = max(24.0, min(320.0, newPrimarySize))
+            working.nodes[nodeID] = node
+        case .mailFolder(let nodeID, let folderID):
+            guard var node = working.nodes[nodeID],
+                  let idx = node.mailFolders.firstIndex(where: { $0.id == folderID }) else { return }
+            node.mailFolders[idx].iconSize = max(20.0, min(96.0, newPrimarySize))
+            working.nodes[nodeID] = node
+        default:
+            return
+        }
+        map = working
+        recomputeLayout()
+    }
+
+    func commitItemResize(beforeMap: MindMapData, actionName: String = "Resize Item") {
+        guard map != beforeMap else { return }
+        undoHistory.record(previousState: beforeMap, label: actionName)
+        map.modifiedAt = Date()
+        recomputeLayout()
+        layoutVersion &+= 1
+        scheduleAutoSave()
     }
 
     func focusTopic(_ id: UUID) {
@@ -321,8 +363,7 @@ final class MapDocumentController {
 
     func setSelection(_ ids: Set<UUID>, primary: UUID? = nil) {
         selectedRelationshipID = nil
-        selectedAttachmentID = nil
-        selectedHeroImageNodeID = nil
+        selectedTopicItem = nil
         let valid = ids.filter { map.nodes[$0] != nil }
         if valid.isEmpty {
             selectedIDs = [map.rootID]
@@ -341,8 +382,7 @@ final class MapDocumentController {
 
     func selectAll() {
         selectedRelationshipID = nil
-        selectedAttachmentID = nil
-        selectedHeroImageNodeID = nil
+        selectedTopicItem = nil
         let visible = Set(map.visibleNodeIDs())
         selectedIDs = visible
         if primarySelectedID == nil || !visible.contains(primarySelectedID!) {
@@ -354,8 +394,7 @@ final class MapDocumentController {
         cancelConnectingRelationship()
         cancelFormatPainter()
         selectedRelationshipID = nil
-        selectedAttachmentID = nil
-        selectedHeroImageNodeID = nil
+        selectedTopicItem = nil
         if let primary = primarySelectedID, map.nodes[primary] != nil {
             selectedIDs = [primary]
         } else {
@@ -442,6 +481,29 @@ final class MapDocumentController {
     // MARK: - Deleting & Reparenting
 
     func deleteSelected() {
+        // Delete ONLY the selected inline item (never the enclosing bubble, subtopics, flags, or colors!)
+        if let item = selectedTopicItem {
+            selectedTopicItem = nil
+            switch item {
+            case .heroImage(let nodeID):
+                updateImage(nil, on: nodeID)
+            case .attachment(let nodeID, let attID):
+                if let att = map.nodes[nodeID]?.attachments.first(where: { $0.id == attID }) {
+                    removeAttachment(att, from: nodeID)
+                }
+            case .email(let nodeID, let emailID):
+                removeEmail(emailID, from: nodeID)
+            case .mailFolder(let nodeID, let folderID):
+                removeMailFolder(folderID, from: nodeID)
+            case .todo(let nodeID):
+                removeTodo(from: nodeID)
+            case .calendarEvent(let nodeID, let eventID):
+                if let ev = map.nodes[nodeID]?.calendarEvents.first(where: { $0.id == eventID }) {
+                    removeCalendarEvent(ev, from: nodeID)
+                }
+            }
+            return
+        }
         if let rid = selectedRelationshipID {
             deleteRelationship(rid)
             return
@@ -1036,10 +1098,11 @@ final class MapDocumentController {
             default: return 1 // normal
             }
         }()
+        let initialNotes = existingTask?.notes ?? map.nodes[nodeID]?.notesMarkdown ?? ""
         do {
             let created = try await PilotMailBridgeClient.shared.upsertTodo(
                 title: title,
-                notes: map.nodes[nodeID]?.notesMarkdown ?? "",
+                notes: initialNotes,
                 priority: priorityNum,
                 dueDate: existingTask?.dueDate,
                 done: existingTask?.isDone ?? false
@@ -1047,6 +1110,7 @@ final class MapDocumentController {
             var t = existingTask ?? TaskInfo(isDone: created.done, progress: created.done ? 100 : 0)
             t.pilotMailTodoID = created.id
             t.pilotMailTodoTitle = created.title
+            t.notes = created.notes.isEmpty ? nil : created.notes
             t.isDone = created.done
             t.progress = created.done ? 100 : (t.progress ?? 0)
             performMutation(actionName: "Link PilotMail To-Do") { m in
@@ -1071,6 +1135,7 @@ final class MapDocumentController {
         var t = map.nodes[nodeID]?.task ?? TaskInfo()
         t.pilotMailTodoID = dto.id
         t.pilotMailTodoTitle = dto.title
+        t.notes = dto.notes.isEmpty ? nil : dto.notes
         t.isDone = dto.done
         t.progress = dto.done ? 100 : (t.progress == 100 ? 0 : (t.progress ?? 0))
         if let due = dto.dueDate { t.dueDate = due }
@@ -1092,6 +1157,46 @@ final class MapDocumentController {
         }
     }
 
+    func saveEditedTodo(nodeID: UUID, title: String, notes: String, isDone: Bool, priority: Int?, dueDate: Date?, progress: Int?) {
+        guard let node = map.nodes[nodeID] else { return }
+        var t = node.task ?? TaskInfo()
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        t.pilotMailTodoTitle = trimmed.isEmpty ? node.title : trimmed
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        t.notes = trimmedNotes.isEmpty ? nil : notes
+        t.isDone = isDone
+        t.priority = priority
+        t.dueDate = dueDate
+        t.progress = progress ?? (isDone ? 100 : 0)
+        performMutation(actionName: "Edit To-Do") { m in
+            m.setTask(t, on: [nodeID])
+        }
+        if t.pilotMailTodoID != nil {
+            Task { await pushTaskToPilotMail(nodeID: nodeID) }
+        }
+    }
+
+    func removeTodo(from nodeID: UUID) {
+        let todoID = map.nodes[nodeID]?.task?.pilotMailTodoID
+        performMutation(actionName: "Remove To-Do") { m in
+            m.setTask(nil, on: [nodeID])
+        }
+        if let todoID, !todoID.isEmpty {
+            Task {
+                await PilotMailBridgeClient.shared.removeBackLink(kind: "todo", targetID: todoID, topicID: nodeID.uuidString)
+            }
+        }
+    }
+
+    func openTodosInPilotMail() {
+        Task {
+            let ok = await PilotMailBridgeClient.shared.openInPilotMail(kind: "todos")
+            if !ok {
+                onError?("Could not reach PilotMail. Make sure PilotMail is running.")
+            }
+        }
+    }
+
     func unlinkPilotMailTodo(on nodeID: UUID) {
         guard var task = map.nodes[nodeID]?.task, let todoID = task.pilotMailTodoID else { return }
         task.pilotMailTodoID = nil
@@ -1109,7 +1214,8 @@ final class MapDocumentController {
         let priorityNum = (task.priority == 1) ? 2 : (task.priority == 3 ? 0 : 1)
         _ = try? await PilotMailBridgeClient.shared.upsertTodo(
             id: todoID,
-            title: task.pilotMailTodoTitle ?? node.title,
+            title: (task.pilotMailTodoTitle?.isEmpty == false ? task.pilotMailTodoTitle : nil) ?? node.title,
+            notes: task.notes ?? "",
             priority: priorityNum,
             dueDate: task.dueDate,
             clearDueDate: task.dueDate == nil,
@@ -1131,12 +1237,14 @@ final class MapDocumentController {
         for (nodeID, todoID) in linkedNodeIDs {
             guard let remote = byID[todoID], var node = updatedMap.nodes[nodeID], var task = node.task else { continue }
             let mappedPriority = (remote.priority == 2) ? 1 : (remote.priority == 0 ? 3 : 2)
-            if task.isDone != remote.done || task.dueDate != remote.dueDate || task.priority != mappedPriority || task.pilotMailTodoTitle != remote.title {
+            let remoteNotes: String? = remote.notes.isEmpty ? nil : remote.notes
+            if task.isDone != remote.done || task.dueDate != remote.dueDate || task.priority != mappedPriority || task.pilotMailTodoTitle != remote.title || task.notes != remoteNotes {
                 task.isDone = remote.done
                 task.progress = remote.done ? 100 : (task.progress == 100 ? 0 : task.progress)
                 task.dueDate = remote.dueDate
                 task.priority = mappedPriority
                 task.pilotMailTodoTitle = remote.title
+                task.notes = remoteNotes
                 node.task = task
                 updatedMap.nodes[nodeID] = node
                 changed = true
