@@ -65,18 +65,30 @@ struct RTFEditorRepresentable: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        if !context.coordinator.isEditingFromTextView,
+           let tv = context.coordinator.textView,
+           let storage = tv.textStorage,
+           !storage.isEqual(attributedText) {
+            let selected = tv.selectedRanges
+            storage.setAttributedString(attributedText)
+            tv.selectedRanges = selected
+        }
     }
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: RTFEditorRepresentable
         weak var textView: NSTextView?
+        var isEditingFromTextView: Bool = false
 
         init(parent: RTFEditorRepresentable) { self.parent = parent }
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView, let storage = tv.textStorage else { return }
+            isEditingFromTextView = true
             parent.attributedText = NSAttributedString(attributedString: storage)
             parent.onDirty()
+            isEditingFromTextView = false
         }
     }
 }
@@ -140,7 +152,7 @@ struct DocumentWorkbenchSheet: View {
 
             if workbench.isOfflineSnapshot {
                 let captured = workbench.attachment.cachedPreviewCapturedAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "earlier"
-                banner(text: "Offline — viewing cached snapshot captured \(captured). Connect the drive to edit or open the original.", color: .orange) {}
+                banner(text: "Offline — viewing cached snapshot captured \(captured). Connect the drive to edit or open the original.", color: .orange, onClose: nil)
             } else if let errorMessage {
                 banner(text: errorMessage, color: .red) { self.errorMessage = nil }
             } else if let statusMessage {
@@ -161,7 +173,7 @@ struct DocumentWorkbenchSheet: View {
         .onAppear { loadFile() }
         .alert("File Changed Outside PilotMap", isPresented: $showConflictAlert) {
             Button("Reload from Disk") { loadFile() }
-            Button("Overwrite Disk Copy", role: .destructive) { performSave(skipConflictCheck: true) }
+            Button("Overwrite Disk Copy", role: .destructive) { performSave() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("“\(workbench.attachment.displayName)” was modified by another app since you opened it here.")
@@ -181,7 +193,7 @@ struct DocumentWorkbenchSheet: View {
                     .font(.headline)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(DocumentLinkResolver.volumeBadgeLabel(for: workbench.attachment, isOffline: false))
+                    Text(DocumentLinkResolver.volumeBadgeLabel(for: workbench.attachment, isOffline: workbench.isOfflineSnapshot))
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -239,14 +251,16 @@ struct DocumentWorkbenchSheet: View {
         .background(.bar)
     }
 
-    private func banner(text: String, color: Color, onClose: @escaping () -> Void) -> some View {
+    private func banner(text: String, color: Color, onClose: (() -> Void)?) -> some View {
         HStack(spacing: 8) {
             Text(text).font(.caption)
             Spacer()
-            Button { onClose() } label: {
-                Image(systemName: "xmark").font(.caption2)
+            if let onClose {
+                Button { onClose() } label: {
+                    Image(systemName: "xmark").font(.caption2)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -319,9 +333,9 @@ struct DocumentWorkbenchSheet: View {
             HStack(spacing: 10) {
                 Text("Rich Text (.rtf)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Bold") { NSApp.sendAction(NSSelectorFromString("toggleBold:"), to: nil, from: nil) }
+                Button("Bold") { toggleRTFFontTrait(.boldFontMask) }
                     .controlSize(.small)
-                Button("Italic") { NSApp.sendAction(NSSelectorFromString("toggleItalic:"), to: nil, from: nil) }
+                Button("Italic") { toggleRTFFontTrait(.italicFontMask) }
                     .controlSize(.small)
                 Button("Underline") { NSApp.sendAction(#selector(NSText.underline(_:)), to: nil, from: nil) }
                     .controlSize(.small)
@@ -548,6 +562,20 @@ struct DocumentWorkbenchSheet: View {
                 let rowsCount = max(12, min(120, sheet.maxRow + 5))
                 let colsCount = max(6, min(26, sheet.maxCol + 3))
 
+                if sheet.maxRow > 120 || sheet.maxCol > 26 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text("Showing first 120 rows and 26 columns (A–Z). Cells beyond this range remain intact on disk.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.08))
+                    Divider()
+                }
+
                 // Formula Bar
                 HStack(spacing: 8) {
                     Text(selectedCellAddress ?? "—")
@@ -676,6 +704,31 @@ struct DocumentWorkbenchSheet: View {
         try? workbench.resolvedURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
+    private func toggleRTFFontTrait(_ trait: NSFontTraitMask) {
+        guard let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
+              let storage = tv.textStorage else { return }
+        let range = tv.selectedRange()
+        let fm = NSFontManager.shared
+        guard range.length > 0 else {
+            var attrs = tv.typingAttributes
+            let current = (attrs[.font] as? NSFont) ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let hasTrait = fm.traits(of: current).contains(trait)
+            attrs[.font] = hasTrait ? fm.convert(current, toNotHaveTrait: trait) : fm.convert(current, toHaveTrait: trait)
+            tv.typingAttributes = attrs
+            return
+        }
+        let sample = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont) ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let removing = fm.traits(of: sample).contains(trait)
+        storage.beginEditing()
+        storage.enumerateAttribute(.font, in: range, options: []) { value, subRange, _ in
+            let font = (value as? NSFont) ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let next = removing ? fm.convert(font, toNotHaveTrait: trait) : fm.convert(font, toHaveTrait: trait)
+            storage.addAttribute(.font, value: next, range: subRange)
+        }
+        storage.endEditing()
+        tv.didChangeText()
+    }
+
     private func loadFile() {
         loadedModDate = currentDiskModDate()
         isDirty = false
@@ -687,7 +740,11 @@ struct DocumentWorkbenchSheet: View {
                 textContent = try String(contentsOf: workbench.resolvedURL, encoding: .utf8)
             } else if DocumentLinkResolver.isEditableRTFExtension(ext) {
                 let data = try Data(contentsOf: workbench.resolvedURL)
-                rtfContent = (try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)) ?? NSAttributedString()
+                rtfContent = try NSAttributedString(
+                    data: data,
+                    options: [.documentType: NSAttributedString.DocumentType.rtf],
+                    documentAttributes: nil
+                )
             } else if DocumentLinkResolver.isEditableCSVExtension(ext) {
                 let raw = try String(contentsOf: workbench.resolvedURL, encoding: .utf8)
                 csvRows = CSVCodec.parse(raw)
@@ -700,6 +757,8 @@ struct DocumentWorkbenchSheet: View {
                 xlsxLoaded = true
             }
         } catch {
+            if DocumentLinkResolver.isDocxExtension(ext) { docxLoaded = true }
+            if DocumentLinkResolver.isXlsxExtension(ext) { xlsxLoaded = true }
             errorMessage = error.localizedDescription
         }
     }
@@ -709,10 +768,10 @@ struct DocumentWorkbenchSheet: View {
             showConflictAlert = true
             return
         }
-        performSave(skipConflictCheck: false)
+        performSave()
     }
 
-    private func performSave(skipConflictCheck: Bool) {
+    private func performSave() {
         errorMessage = nil
         do {
             if DocumentLinkResolver.isEditableTextExtension(ext) {

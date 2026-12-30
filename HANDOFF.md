@@ -1,12 +1,12 @@
 # PilotMap Agent Handoff Guide
 
-*Last updated at the `v1.7.2` release point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
+*Last updated at the `v1.8.0` release point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
 
 ## Current Status
-- **Latest release:** `v1.7.2` (Build `15`), tag `v1.7.2` — **ready for testing**.
-- **Tests:** `51 / 51` PilotMap unit tests passing in `~1.11s` + `102 / 102` PilotMail core tests passing; zero Swift compiler warnings in PilotMap (macOS & iOS device).
-- **Progress:** All 38 V1 features + Phases L1–L5 complete (**81 / 81 selected features done — 100%** across macOS, iPhone, Dropbox Sync, and PilotMail/PilotPhone integration).
-- **PilotMail status:** Last updated in `v1.7.0` (`655e14c`). **No PilotMail or PilotPhone rebuild needed** at this pause point.
+- **Latest release:** `v1.8.0` (Build `16`), tag `v1.8.0` — **ready for testing**.
+- **Tests:** `63 / 63` PilotMap unit tests passing; **0 Swift compiler warnings** under `SWIFT_STRICT_CONCURRENCY = complete` across both macOS and iOS device targets.
+- **Progress:** All 38 V1 features + Phases L1–L5 complete (**81 / 81 selected features done — 100%**), plus full 3-wave production-quality audit hardening (security, concurrency, performance, iPhone parity, accessibility, modularization, single-source versioning, CI & linting).
+- **PilotMail status:** Updated at commit `7505106` (shared-secret `X-PilotMap-Token` + `Origin` protection on the local loopback bridge). **YES — rebuild PilotMail and PilotMapMobile. PilotPhone does NOT need to be rebuilt.**
 
 ---
 
@@ -14,11 +14,11 @@
 - **PilotMap repo:** `/Users/eriksr/Documents/GitHub/PilotMap`
   - Remote: `https://github.com/ArghBlah/PilotMap.git` (private, GitHub user `ArghBlah`, branch `main`).
   - Packaged Release app: `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*.
-  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.5.0`, `v1.6.0`, `v1.7.0`, `v1.7.1`, `v1.7.2`.
+  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.5.0`, `v1.6.0`, `v1.7.0`, `v1.7.1`, `v1.7.2`, `v1.8.0`.
 - **PilotMail repo (companion email app):** `/Users/eriksr/Documents/PilotMail/PilotMailv2`
   - Uses Xcode 27 JSON project format (`PIlotMail.xcodeproj/project.xcproj`, not `.pbxproj`).
-  - Remote: `https://github.com/ArghBlah/PilotMail.git` (committed & pushed at `655e14c`).
-  - Local loopback HTTP bridge: `http://127.0.0.1:48721` (`ENABLE_INCOMING_NETWORK_CONNECTIONS = YES`).
+  - Remote: `https://github.com/ArghBlah/PilotMail.git` (committed & pushed at `7505106`).
+  - Local loopback HTTP bridge: `http://127.0.0.1:48721` (`ENABLE_INCOMING_NETWORK_CONNECTIONS = YES`, secured with per-user `bridge-token.secret` and `Origin` rejection).
   - **PilotPhone URL scheme (`10.5`):** `pilotmail://open-email`, `pilotmail://open-todo`, `pilotmail://open-calendar` (registered in `PilotPhone/Info.plist`, handled in `PilotPhone/PhoneApp.swift`).
 
 ---
@@ -26,12 +26,7 @@
 ## Environment & Build Workflow
 - **Machine:** macOS 27.2.1 (26B131), Xcode 27.3 (27C47), Swift 6.4.4, `arm64`, `/opt/homebrew/bin/xcodegen`.
 - **Sandbox note:** Commands touching `/Users/eriksr/Documents/GitHub/PilotMap` (git, xcodegen, ditto, codesign) and `xcodebuild` (macro plugin server) require `BypassSandbox: true`.
-- **Version bumping:** Always update all **5** locations:
-  1. `project.yml` (`CFBundleShortVersionString` / `CFBundleVersion` and `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` across all targets)
-  2. `PilotMap/ContentView.swift` (fallback `appVersion` / `appBuild` strings)
-  3. `PilotMap/QuickCaptureView.swift` (fallback version string in Menu Bar footer)
-  4. `PilotMapMobile/Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`)
-  5. `PilotMapShareExtension/Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`)
+- **Single-source version bumping:** Update `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` under `settings.base` in `project.yml` (all targets and `Info.plist` files inherit `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`). Also update the runtime fallback strings in `PilotMap/ContentView.swift` (`appVersion` / `appBuild`) and `PilotMap/QuickCaptureView.swift`.
 - **Important `xcodegen` rule:** Keep all version, UTI, and URL scheme (`pilotmap://`) keys inside `project.yml`'s `info.properties` because `xcodegen generate` regenerates `PilotMap/Info.plist`.
 - **Generate project (run whenever files or versions change):**
   ```bash
@@ -133,3 +128,13 @@
    - Leave `NSApp.applicationIconImage` unset so macOS displays the native bundle `AppIcon` cleanly on the Dock (and always run `lsregister -f` + `touch` when replacing `Builds/PilotMap.app`).
    - Keep `PilotMapMobile`, `PilotMapCoreiOS`, and `PilotMapShareExtension` at `TARGETED_DEVICE_FAMILY: "1"` (iPhone only) and preserve all required `CFBundle*` keys (`CFBundleIdentifier`, `CFBundleExecutable`, `CFBundleName`, `CFBundlePackageType`, `CFBundleInfoDictionaryVersion`, `CFBundleDevelopmentRegion`) in their `Info.plist` files.
    - On `PilotMapMobile`, keep UIKit simultaneous `UIPinchGestureRecognizer` + `UIPanGestureRecognizer` anchored via `CanvasViewportMath.zoomAroundAnchor` so pinching always zooms toward the spot between the user's fingers.
+
+## AI Code Quality Guardrails
+When making future edits with AI tools, follow these project rules (also enforced via `project.yml`, `.swiftlint.yml`, and `.github/workflows/ci.yml`):
+1. **Strict Concurrency:** Keep `SWIFT_STRICT_CONCURRENCY: complete` passing with **0 Swift compiler warnings** across macOS and iOS targets.
+2. **No force-unwraps or force-casts** in production code (`force_cast: error`, `force_unwrapping: warning` in `.swiftlint.yml`).
+3. **No synchronous disk I/O inside SwiftUI `body`** — move file loads, search, and sanitization into `.task(id:)` with `Task.detached` where heavy.
+4. **Path safety:** Always validate relative bundle/archive/email/attachment paths via `MapPackageStore.safeSubpathURL(relativePath:inside:)`.
+5. **Structured logging:** Log errors and notable events with `PilotMapLog` (`OSLog` + diagnostic ring buffer), never `print(...)` with sensitive user data.
+6. **Test-first core changes:** Add XCTest regression tests in `PilotMapTests/PilotMapCoreTests.swift` for every core engine, sync, security, or persistence fix.
+7. **Accessibility & Dark Mode:** Give every icon-only button an `.accessibilityLabel`, respect `accessibilityReduceMotion`, use layout-independent keyboard handling, and verify Light & Dark Mode contrast.

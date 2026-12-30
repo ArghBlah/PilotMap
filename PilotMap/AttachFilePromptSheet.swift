@@ -14,31 +14,11 @@ struct AttachFilePromptSheet: View {
     let onChoose: (AttachmentStorageMode) -> Void
     let onEmbedAsThumbnail: () -> Void
     @Environment(\.dismiss) private var dismiss
-
-    private var isSingleImage: Bool {
-        guard drop.urls.count == 1, let first = drop.urls.first else { return false }
-        return UTType(filenameExtension: first.pathExtension)?.conforms(to: .image) == true
-    }
-
-    private var containsDirectory: Bool {
-        drop.urls.contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-    }
-
-    private var primaryVolumeLabel: String {
-        guard let first = drop.urls.first else { return "Local Mac" }
-        let info = DocumentLinkResolver.detectVolumeInfo(for: first)
-        switch info.kind {
-        case .local: return "Local Mac"
-        case .usb: return "USB Drive (\(info.name ?? "External"))"
-        case .network: return "Network Share (\(info.name ?? "SMB/NFS"))"
-        case .unknown: return info.name ?? "External Volume"
-        }
-    }
-
-    private var totalSizeText: String? {
-        let total = drop.urls.reduce(Int64(0)) { $0 + (DocumentLinkResolver.fileSize(at: $1) ?? 0) }
-        return total > 0 ? ByteCountFormatter.string(fromByteCount: total, countStyle: .file) : nil
-    }
+    @State private var isSingleImage: Bool = false
+    @State private var containsDirectory: Bool = false
+    @State private var primaryVolumeLabel: String = "Local Mac"
+    @State private var volumeIcon: String = "internaldrive"
+    @State private var totalSizeText: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -116,15 +96,40 @@ struct AttachFilePromptSheet: View {
         }
         .padding(20)
         .frame(width: 440)
-    }
-
-    private var volumeIcon: String {
-        guard let first = drop.urls.first else { return "internaldrive" }
-        switch DocumentLinkResolver.detectVolumeInfo(for: first).kind {
-        case .local: return "internaldrive"
-        case .usb: return "externaldrive"
-        case .network: return "server.rack"
-        case .unknown: return "externaldrive.badge.questionmark"
+        .task(id: drop.id) {
+            let urls = drop.urls
+            let singleImg = urls.count == 1 && (UTType(filenameExtension: urls[0].pathExtension)?.conforms(to: .image) == true)
+            let stats = await Task.detached(priority: .userInitiated) { () -> (Bool, String, String, String?) in
+                let hasDir = urls.contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                var volLabel = "Local Mac"
+                var volIcon = "internaldrive"
+                if let first = urls.first {
+                    let info = DocumentLinkResolver.detectVolumeInfo(for: first)
+                    switch info.kind {
+                    case .local:
+                        volLabel = "Local Mac"
+                        volIcon = "internaldrive"
+                    case .usb:
+                        volLabel = "USB Drive (\(info.name ?? "External"))"
+                        volIcon = "externaldrive"
+                    case .network:
+                        volLabel = "Network Share (\(info.name ?? "SMB/NFS"))"
+                        volIcon = "server.rack"
+                    case .unknown:
+                        volLabel = info.name ?? "External Volume"
+                        volIcon = "externaldrive.badge.questionmark"
+                    }
+                }
+                let total = urls.reduce(Int64(0)) { $0 + (DocumentLinkResolver.fileSize(at: $1) ?? 0) }
+                let sizeStr = total > 0 ? ByteCountFormatter.string(fromByteCount: total, countStyle: .file) : nil
+                return (hasDir, volLabel, volIcon, sizeStr)
+            }.value
+            guard !Task.isCancelled else { return }
+            isSingleImage = singleImg
+            containsDirectory = stats.0
+            primaryVolumeLabel = stats.1
+            volumeIcon = stats.2
+            totalSizeText = stats.3
         }
     }
 

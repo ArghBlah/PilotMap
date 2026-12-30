@@ -200,7 +200,7 @@ public enum OfficeExporter {
         var slideSpecs: [(title: String, subtitle: String?, bullets: [String], isTitleSlide: Bool)] = []
         let subtitle = mainBranches.isEmpty
             ? "Exported from PilotMap"
-            : "\(mainBranches.count) main branch\(mainBranches.count == 1 ? "" : "es") · \(map.nodes.count) topics"
+            : "\(mainBranches.count) main branch\(mainBranches.count == 1 ? "" : "es") · \(map.nodes.count) \(map.nodes.count == 1 ? "topic" : "topics")"
         slideSpecs.append((map.title, subtitle, [], true))
 
         for branch in mainBranches {
@@ -428,19 +428,7 @@ public enum OfficeExporter {
         let fm = FileManager.default
         let tempZip = fm.temporaryDirectory.appendingPathComponent("pilotmap-export-\(UUID().uuidString).zip")
         defer { try? fm.removeItem(at: tempZip) }
-
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        proc.currentDirectoryURL = dir
-        proc.arguments = ["-r", "-q", tempZip.path, "."]
-        let errPipe = Pipe()
-        proc.standardError = errPipe
-        try proc.run()
-        proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else {
-            let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "zip failed"
-            throw OfficeCodecError.zipFailed(errText)
-        }
+        try OfficeDocumentCodec.OfficeZipUtility.zip(directory: dir, to: tempZip)
         if fm.fileExists(atPath: destURL.path) {
             try fm.removeItem(at: destURL)
         }

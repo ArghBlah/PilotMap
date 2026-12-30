@@ -41,21 +41,30 @@ struct NodeHitZones {
 
 @MainActor
 final class MapCanvasRenderer {
-    private static var imageCache: [String: NSImage] = [:]
+    private static let imageCache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 80
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+
+    private static func hexColor(_ hex: String, fallback: NSColor = .labelColor) -> NSColor {
+        NSColor(hex: hex) ?? fallback
+    }
 
     static func cachedImage(fileName: String, packageURL: URL?) -> NSImage? {
         guard let packageURL else { return nil }
         let url = MapPackageStore.assetURL(for: fileName, in: packageURL)
-        let key = url.path
-        if let img = imageCache[key] { return img }
+        let key = url.path as NSString
+        if let img = imageCache.object(forKey: key) { return img }
         guard let img = NSImage(contentsOf: url) else { return nil }
-        if imageCache.count > 200 { imageCache.removeAll() }
-        imageCache[key] = img
+        let estBytes = Int(max(1, img.size.width * img.size.height * 4))
+        imageCache.setObject(img, forKey: key, cost: estBytes)
         return img
     }
 
     static func clearImageCache() {
-        imageCache.removeAll()
+        imageCache.removeAllObjects()
     }
 
     private static let dueDateFormatter: DateFormatter = {
@@ -104,9 +113,14 @@ final class MapCanvasRenderer {
 
         // 0. Diagram background decorations (Swim Lanes & Venn Circles behind boundaries/edges/nodes)
         for sl in layout.swimLanes {
+            if let cullRect, !sl.laneRect.cgRect.union(sl.headerRect.cgRect).intersects(cullRect) { continue }
             drawSwimLane(ctx: ctx, lane: sl, colors: colors)
         }
         for vc in layout.vennCircles {
+            if let cullRect {
+                let vcRect = CGRect(x: vc.center.x - vc.radius, y: vc.center.y - vc.radius, width: vc.radius * 2, height: vc.radius * 2)
+                if !vcRect.intersects(cullRect) { continue }
+            }
             drawVennCircle(ctx: ctx, circle: vc, colors: colors)
         }
 
@@ -118,6 +132,14 @@ final class MapCanvasRenderer {
 
         // 1b. Diagram axis spines (Timelines & Fishbone)
         for spine in layout.spines {
+            if let cullRect {
+                let minX = min(spine.from.x, spine.to.x)
+                let maxX = max(spine.from.x, spine.to.x)
+                let minY = min(spine.from.y, spine.to.y)
+                let maxY = max(spine.from.y, spine.to.y)
+                let spineBox = CGRect(x: minX - 16, y: minY - 16, width: max(32, maxX - minX + 32), height: max(32, maxY - minY + 32))
+                if !spineBox.intersects(cullRect) { continue }
+            }
             drawSpine(ctx: ctx, spine: spine, colors: colors)
         }
 
@@ -139,11 +161,19 @@ final class MapCanvasRenderer {
 
         // 2b. Summary curly brackets (connecting covered sibling branches to their summary topic)
         for sb in layout.summaryBrackets {
+            if let cullRect {
+                let tipRect = CGRect(x: sb.tip.x - 4, y: sb.tip.y - 4, width: 8, height: 8)
+                if !sb.bracketRect.cgRect.union(tipRect).intersects(cullRect) { continue }
+            }
             drawSummaryBracket(ctx: ctx, sb: sb, colors: colors)
         }
 
         // 2c. Callout pointer tails (connecting callout speech bubbles to their parent topic)
         for cl in layout.callouts {
+            if let cullRect {
+                let anchorRect = CGRect(x: cl.anchor.x - 4, y: cl.anchor.y - 4, width: 8, height: 8)
+                if !cl.frame.cgRect.union(anchorRect).intersects(cullRect) { continue }
+            }
             drawCalloutTail(ctx: ctx, callout: cl, colors: colors)
         }
 
@@ -177,6 +207,14 @@ final class MapCanvasRenderer {
 
         // 4. Relationship arrows (above edges & nodes)
         for rl in layout.relationships {
+            if let cullRect {
+                let minX = min(min(rl.start.x, rl.end.x), rl.control.x)
+                let maxX = max(max(rl.start.x, rl.end.x), rl.control.x)
+                let minY = min(min(rl.start.y, rl.end.y), rl.control.y)
+                let maxY = max(max(rl.start.y, rl.end.y), rl.control.y)
+                let relBox = CGRect(x: minX - 40, y: minY - 40, width: max(80, maxX - minX + 80), height: max(80, maxY - minY + 80))
+                if !relBox.intersects(cullRect) { continue }
+            }
             drawRelationship(
                 ctx: ctx,
                 rl: rl,
@@ -498,7 +536,7 @@ final class MapCanvasRenderer {
             let cpRect = rect.insetBy(dx: -2.0, dy: -2.0)
             let cpPath = makeShapePath(rect: cpRect, shape: shape == .underline ? .roundedRect : shape, isRoot: isRoot, isMain: isMain)
             ctx.addPath(cpPath)
-            ctx.setStrokeColor(NSColor(hex: "#DC2626")!.withAlphaComponent(selected ? 0.65 : 0.92).cgColor)
+            ctx.setStrokeColor(hexColor("#DC2626", fallback: .systemRed).withAlphaComponent(selected ? 0.65 : 0.92).cgColor)
             ctx.setLineWidth(2.2)
             ctx.strokePath()
         }
@@ -726,10 +764,16 @@ final class MapCanvasRenderer {
                 let isSelected = (selectedTopicItem == .email(nodeID: nl.id, emailID: email.id))
                 let ep = CGPath(roundedRect: er, cornerWidth: 7, cornerHeight: 7, transform: nil)
                 ctx.addPath(ep)
-                ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.18) : NSColor(hex: "#EEF2FF")!).cgColor)
+                let emailFill = isRoot
+                    ? NSColor.white.withAlphaComponent(0.18)
+                    : (colors.isDark ? hexColor("#1E223B", fallback: .windowBackgroundColor) : hexColor("#EEF2FF", fallback: .controlBackgroundColor))
+                let emailStroke: NSColor = isSelected
+                    ? .controlAccentColor
+                    : (isRoot ? NSColor.white.withAlphaComponent(0.4) : (colors.isDark ? hexColor("#434B78", fallback: .separatorColor) : hexColor("#C7D2FE", fallback: .separatorColor)))
+                ctx.setFillColor(emailFill.cgColor)
                 ctx.fillPath()
                 ctx.addPath(ep)
-                ctx.setStrokeColor((isSelected ? NSColor.controlAccentColor : (isRoot ? NSColor.white.withAlphaComponent(0.4) : NSColor(hex: "#C7D2FE")!)).cgColor)
+                ctx.setStrokeColor(emailStroke.cgColor)
                 ctx.setLineWidth(isSelected ? 2.2 : 1.0)
                 ctx.strokePath()
 
@@ -740,9 +784,12 @@ final class MapCanvasRenderer {
                 let maxTW = max(20, er.maxX - textX - 8)
                 let titlePara = NSMutableParagraphStyle()
                 titlePara.lineBreakMode = .byTruncatingTail
+                let emailTitleColor: NSColor = isRoot
+                    ? .white
+                    : (colors.isDark ? hexColor("#E8ECFF", fallback: .labelColor) : hexColor("#1E1B4B", fallback: .labelColor))
                 let tAttrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-                    .foregroundColor: isRoot ? NSColor.white : NSColor(hex: "#1E1B4B")!,
+                    .foregroundColor: emailTitleColor,
                     .paragraphStyle: titlePara
                 ]
                 (email.subject as NSString).draw(in: CGRect(x: textX, y: er.minY + 6, width: maxTW, height: 14), withAttributes: tAttrs)
@@ -751,9 +798,12 @@ final class MapCanvasRenderer {
                 if !email.fromName.isEmpty { metaParts.append(email.fromName) }
                 if let d = email.date { metaParts.append(dueDateFormatter.string(from: d)) }
                 let metaText = metaParts.joined(separator: " · ")
+                let emailMetaColor: NSColor = isRoot
+                    ? NSColor.white.withAlphaComponent(0.8)
+                    : (colors.isDark ? hexColor("#A5B4FC", fallback: .secondaryLabelColor) : hexColor("#4F46E5", fallback: .secondaryLabelColor))
                 let mAttrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
-                    .foregroundColor: isRoot ? NSColor.white.withAlphaComponent(0.8) : NSColor(hex: "#4F46E5")!,
+                    .foregroundColor: emailMetaColor,
                     .paragraphStyle: titlePara
                 ]
                 (metaText as NSString).draw(in: CGRect(x: textX, y: er.minY + 21, width: maxTW, height: 12), withAttributes: mAttrs)
@@ -826,10 +876,16 @@ final class MapCanvasRenderer {
                 let isSelected = (selectedTopicItem == .todo(nodeID: nl.id))
                 let tp = CGPath(roundedRect: tr, cornerWidth: 7, cornerHeight: 7, transform: nil)
                 ctx.addPath(tp)
-                ctx.setFillColor(NSColor(hex: task.isMilestone ? "#FEF3C7" : "#FBF3DC")!.cgColor)
+                let todoFillHex = colors.isDark
+                    ? (task.isMilestone ? "#3B2E12" : "#2D2719")
+                    : (task.isMilestone ? "#FEF3C7" : "#FBF3DC")
+                ctx.setFillColor(hexColor(todoFillHex, fallback: .controlBackgroundColor).cgColor)
                 ctx.fillPath()
                 ctx.addPath(tp)
-                let strokeCol: NSColor = isSelected ? .controlAccentColor : (task.isMilestone ? NSColor(hex: "#D97706")! : NSColor(hex: "#DECFA8")!)
+                let strokeHex = colors.isDark
+                    ? (task.isMilestone ? "#D97706" : "#6E5E3D")
+                    : (task.isMilestone ? "#D97706" : "#DECFA8")
+                let strokeCol: NSColor = isSelected ? .controlAccentColor : hexColor(strokeHex, fallback: .separatorColor)
                 ctx.setStrokeColor(strokeCol.cgColor)
                 ctx.setLineWidth(isSelected ? 2.2 : 1.1)
                 ctx.strokePath()
@@ -845,23 +901,32 @@ final class MapCanvasRenderer {
                     dm.addLine(to: CGPoint(x: cbRect.minX, y: cbRect.midY))
                     dm.closeSubpath()
                     ctx.addPath(dm)
-                    ctx.setFillColor(NSColor(hex: task.isDone ? "#16A34A" : "#D97706")!.cgColor)
+                    ctx.setFillColor(hexColor(task.isDone ? "#16A34A" : "#D97706", fallback: task.isDone ? .systemGreen : .systemOrange).cgColor)
                     ctx.fillPath()
                 } else {
-                    drawTaskCheckbox(ctx: ctx, task: task, in: cbRect, accent: NSColor(hex: "#8A6D2F")!, isRoot: false)
+                    drawTaskCheckbox(
+                        ctx: ctx,
+                        task: task,
+                        in: cbRect,
+                        accent: hexColor(colors.isDark ? "#D4AF5A" : "#8A6D2F", fallback: .systemOrange),
+                        isRoot: false
+                    )
                 }
                 zones.taskCheckboxRect = cbRect.insetBy(dx: -4, dy: -4)
 
                 let textX = cbRect.maxX + 7
                 let syncSpace: CGFloat = (task.pilotMailTodoID?.isEmpty == false) ? 18 : 6
                 let maxTW = max(20, tr.maxX - textX - syncSpace)
-                let headline = (task.pilotMailTodoTitle?.isEmpty == false) ? task.pilotMailTodoTitle! : node.title
+                let headline = task.pilotMailTodoTitle.flatMap { $0.isEmpty ? nil : $0 } ?? node.title
                 let para = NSMutableParagraphStyle()
                 para.alignment = .left
                 para.lineBreakMode = .byTruncatingTail
+                let titleHex = colors.isDark
+                    ? (task.isDone ? "#9D927B" : "#F5EBD4")
+                    : (task.isDone ? "#7A705A" : "#262015")
                 let hAttrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
-                    .foregroundColor: task.isDone ? NSColor(hex: "#7A705A")! : NSColor(hex: "#262015")!,
+                    .foregroundColor: hexColor(titleHex, fallback: .labelColor),
                     .paragraphStyle: para,
                     .strikethroughStyle: task.isDone ? NSUnderlineStyle.single.rawValue : 0
                 ]
@@ -878,7 +943,7 @@ final class MapCanvasRenderer {
                     let dueStr = hasTime ? dueDateTimeFormatter.string(from: due) : dueDateFormatter.string(from: due)
                     let dAttrs: [NSAttributedString.Key: Any] = [
                         .font: NSFont.systemFont(ofSize: 10, weight: isOverdue ? .semibold : .regular),
-                        .foregroundColor: isOverdue ? NSColor.systemRed : NSColor(hex: "#6B5B3E")!,
+                        .foregroundColor: isOverdue ? NSColor.systemRed : hexColor(colors.isDark ? "#C6B692" : "#6B5B3E", fallback: .secondaryLabelColor),
                         .paragraphStyle: para
                     ]
                     (dueStr as NSString).draw(in: CGRect(x: textX, y: cbRect.maxY + 3, width: max(20, tr.maxX - textX - 8), height: 14), withAttributes: dAttrs)
@@ -894,7 +959,9 @@ final class MapCanvasRenderer {
                         parts.append(FormulaEngine.formatCurrency(m.totalPlannedCost, symbol: map.projectSettings.currencySymbol))
                     }
                     let metaText = parts.joined(separator: " · ")
-                    let mColor: NSColor = (metrics?.isOverBudget == true) ? .systemRed : NSColor(hex: "#5C4E32")!
+                    let mColor: NSColor = (metrics?.isOverBudget == true)
+                        ? .systemRed
+                        : hexColor(colors.isDark ? "#C6B692" : "#5C4E32", fallback: .secondaryLabelColor)
                     let mAttrs: [NSAttributedString.Key: Any] = [
                         .font: NSFont.systemFont(ofSize: 9.2, weight: .medium),
                         .foregroundColor: mColor,
@@ -907,14 +974,14 @@ final class MapCanvasRenderer {
                     let barRect = CGRect(x: tr.maxX - barW - 8, y: metaY + 3, width: barW, height: 5)
                     let bgP = CGPath(roundedRect: barRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
                     ctx.addPath(bgP)
-                    ctx.setFillColor(NSColor.black.withAlphaComponent(0.12).cgColor)
+                    ctx.setFillColor((colors.isDark ? NSColor.white.withAlphaComponent(0.18) : NSColor.black.withAlphaComponent(0.12)).cgColor)
                     ctx.fillPath()
                     let pct = CGFloat(max(0, min(100, metrics?.effectiveProgress ?? Double(task.progress ?? 0))) / 100.0)
                     if pct > 0.01 {
                         let fillRect = CGRect(x: barRect.minX, y: barRect.minY, width: max(4, barRect.width * pct), height: barRect.height)
                         let fp = CGPath(roundedRect: fillRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
                         ctx.addPath(fp)
-                        ctx.setFillColor((task.isDone ? NSColor.systemGreen : NSColor(hex: "#D97706")!).cgColor)
+                        ctx.setFillColor((task.isDone ? NSColor.systemGreen : hexColor("#D97706", fallback: .systemOrange)).cgColor)
                         ctx.fillPath()
                     }
                 }
@@ -962,10 +1029,12 @@ final class MapCanvasRenderer {
                 let isSelected = (selectedTopicItem == .calendarEvent(nodeID: nl.id, eventID: ev.id))
                 let cp = CGPath(roundedRect: cr, cornerWidth: 7, cornerHeight: 7, transform: nil)
                 ctx.addPath(cp)
-                ctx.setFillColor(NSColor(hex: "#EEF0FB")!.cgColor)
+                let calFillHex = colors.isDark ? "#23253A" : "#EEF0FB"
+                let calStrokeHex = colors.isDark ? "#4D5380" : "#CBD0EC"
+                ctx.setFillColor(hexColor(calFillHex, fallback: .controlBackgroundColor).cgColor)
                 ctx.fillPath()
                 ctx.addPath(cp)
-                ctx.setStrokeColor((isSelected ? NSColor.controlAccentColor : NSColor(hex: "#CBD0EC")!).cgColor)
+                ctx.setStrokeColor((isSelected ? NSColor.controlAccentColor : hexColor(calStrokeHex, fallback: .separatorColor)).cgColor)
                 ctx.setLineWidth(isSelected ? 2.2 : 1.1)
                 ctx.strokePath()
 
@@ -979,7 +1048,7 @@ final class MapCanvasRenderer {
                 para.lineBreakMode = .byTruncatingTail
                 let tAttrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
-                    .foregroundColor: NSColor(hex: "#1C1F33")!,
+                    .foregroundColor: hexColor(colors.isDark ? "#ECEEFE" : "#1C1F33", fallback: .labelColor),
                     .paragraphStyle: para
                 ]
                 (ev.title as NSString).draw(in: CGRect(x: textX, y: cr.minY + 7, width: maxTW, height: 15), withAttributes: tAttrs)
@@ -994,7 +1063,7 @@ final class MapCanvasRenderer {
                 let fullWhen = "\(datePart) · \(timePart)\(ev.linkWholeSeries ? " · Series" : "")"
                 let wAttrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 10, weight: .regular),
-                    .foregroundColor: NSColor(hex: "#4C4E78")!,
+                    .foregroundColor: hexColor(colors.isDark ? "#B0B5E0" : "#4C4E78", fallback: .secondaryLabelColor),
                     .paragraphStyle: para
                 ]
                 (fullWhen as NSString).draw(in: CGRect(x: textX, y: cr.minY + 25, width: maxTW, height: 14), withAttributes: wAttrs)
@@ -1199,23 +1268,6 @@ final class MapCanvasRenderer {
             ctx.setLineWidth(1.5)
             ctx.strokePath()
         }
-    }
-
-    private static func drawCountPill(ctx: CGContext, x: CGFloat, y: CGFloat, symbol: String, count: Int, tint: NSColor, isRoot: Bool) -> CGRect {
-        let label = "\(count)"
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
-            .foregroundColor: isRoot ? NSColor.white : tint
-        ]
-        let sz = (label as NSString).size(withAttributes: attrs)
-        let rect = CGRect(x: x, y: y, width: 15 + sz.width + 5, height: 15)
-        let path = CGPath(roundedRect: rect, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
-        ctx.addPath(path)
-        ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.22) : tint.withAlphaComponent(0.14)).cgColor)
-        ctx.fillPath()
-        VectorIconDrawer.drawVectorSFSymbol(symbol, in: CGRect(x: rect.minX + 3, y: rect.minY + 2, width: 11, height: 11), pointSize: 9.5, weight: .semibold, color: isRoot ? .white : tint)
-        (label as NSString).draw(at: CGPoint(x: rect.minX + 15.5, y: rect.midY - sz.height / 2), withAttributes: attrs)
-        return rect
     }
 
     private static func drawAspectFit(image: NSImage, in rect: CGRect, alpha: CGFloat) {
@@ -1720,16 +1772,51 @@ extension MapCanvasRenderer {
         case .none:
             break
         case .dots:
-            ctx.setFillColor(gridColor.cgColor)
             let r: CGFloat = min(1.3, max(0.75, zoom * 1.1))
-            var x = startX
-            while x < bounds.width {
-                var y = startY
-                while y < bounds.height {
-                    ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-                    y += scaled
+            final class DotPatternInfo {
+                let color: CGColor
+                let radius: CGFloat
+                let cell: CGFloat
+                init(color: CGColor, radius: CGFloat, cell: CGFloat) {
+                    self.color = color
+                    self.radius = radius
+                    self.cell = cell
                 }
-                x += scaled
+            }
+            let info = DotPatternInfo(color: gridColor.cgColor, radius: r, cell: scaled)
+            let infoPtr = Unmanaged.passRetained(info).toOpaque()
+            var callbacks = CGPatternCallbacks(
+                version: 0,
+                drawPattern: { ptr, pCtx in
+                    guard let ptr else { return }
+                    let info = Unmanaged<DotPatternInfo>.fromOpaque(ptr).takeUnretainedValue()
+                    pCtx.setFillColor(info.color)
+                    let center = info.cell * 0.5
+                    pCtx.fillEllipse(in: CGRect(x: center - info.radius, y: center - info.radius, width: info.radius * 2, height: info.radius * 2))
+                },
+                releaseInfo: { ptr in
+                    guard let ptr else { return }
+                    Unmanaged<DotPatternInfo>.fromOpaque(ptr).release()
+                }
+            )
+            if let patternSpace = CGColorSpace(patternBaseSpace: nil),
+               let pattern = CGPattern(
+                   info: infoPtr,
+                   bounds: CGRect(x: 0, y: 0, width: scaled, height: scaled),
+                   matrix: .identity,
+                   xStep: scaled,
+                   yStep: scaled,
+                   tiling: .constantSpacing,
+                   isColored: true,
+                   callbacks: &callbacks
+               ) {
+                ctx.setFillColorSpace(patternSpace)
+                var alpha: CGFloat = 1.0
+                ctx.setFillPattern(pattern, colorComponents: &alpha)
+                ctx.setPatternPhase(CGSize(width: startX - scaled * 0.5, height: startY - scaled * 0.5))
+                ctx.fill(bounds)
+            } else {
+                Unmanaged<DotPatternInfo>.fromOpaque(infoPtr).release()
             }
         case .lines:
             ctx.setStrokeColor(gridColor.cgColor)

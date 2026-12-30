@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import Observation
 import PilotMapCore
 
@@ -39,7 +40,13 @@ final class MobileLibraryStore {
     var showSyncSheet: Bool = false
     var lastError: String?
     var lastToast: String?
-    var pendingCaptureCount: Int = 0
+    var pendingDeepLinkMapID: UUID?
+    var isEditingTopic: Bool = false
+    var undoHistory = UndoHistory<MindMapData>(maxSteps: 60)
+    private var deferredReloadAfterSync: Bool = false
+
+    var canUndo: Bool { undoHistory.canUndo }
+    var undoLabel: String { undoHistory.undoActionName.map { "Undo \($0)" } ?? "Undo" }
 
     init() {
         self.libraryURL = MapPackageStore.sharedLibraryURL()
@@ -79,8 +86,27 @@ final class MobileLibraryStore {
 
     func handleEnterBackground() {
         saveActiveMap()
-        if DropboxSyncEngine.shared.isEnabled && DropboxSyncEngine.shared.isConnected {
-            Task { await syncNow() }
+        guard DropboxSyncEngine.shared.isEnabled && DropboxSyncEngine.shared.isConnected else { return }
+        final class BackgroundTaskBox: @unchecked Sendable {
+            var id: UIBackgroundTaskIdentifier = .invalid
+        }
+        let box = BackgroundTaskBox()
+        box.id = UIApplication.shared.beginBackgroundTask(withName: "PilotMapSync") {
+            Task { @MainActor in
+                if box.id != .invalid {
+                    UIApplication.shared.endBackgroundTask(box.id)
+                    box.id = .invalid
+                }
+            }
+        }
+        Task { [weak self] in
+            defer {
+                if box.id != .invalid {
+                    UIApplication.shared.endBackgroundTask(box.id)
+                    box.id = .invalid
+                }
+            }
+            await self?.syncNow()
         }
     }
 
@@ -91,10 +117,22 @@ final class MobileLibraryStore {
     func reloadAfterSync() {
         let prevID = activeMap?.id
         refresh()
+        if isEditingTopic {
+            deferredReloadAfterSync = true
+            return
+        }
         if let prevID, let entry = entries.first(where: { $0.meta.id == prevID }),
            let reloaded = try? MapPackageStore.load(from: entry.url) {
             activeURL = entry.url
             activeMap = reloaded
+        }
+    }
+
+    func finishEditingTopic() {
+        isEditingTopic = false
+        if deferredReloadAfterSync {
+            deferredReloadAfterSync = false
+            reloadAfterSync()
         }
     }
 
@@ -116,6 +154,7 @@ final class MobileLibraryStore {
             activeURL = entry.url
             activeMap = loaded
             selectedNodeID = selectTopicID ?? loaded.rootID
+            undoHistory.clear()
         } catch {
             lastError = error.localizedDescription
         }
@@ -130,6 +169,7 @@ final class MobileLibraryStore {
             activeURL = url
             activeMap = map
             selectedNodeID = map.rootID
+            undoHistory.clear()
             DropboxSyncEngine.shared.scheduleSyncSoon(delay: 5)
         } catch {
             lastError = error.localizedDescription
@@ -139,6 +179,7 @@ final class MobileLibraryStore {
     func deleteMap(_ entry: LibraryMapEntry) {
         do {
             try FileManager.default.removeItem(at: entry.url)
+            DropboxSyncEngine.shared.markMapDeleted(mapID: entry.meta.id, in: libraryURL)
             if activeURL?.standardizedFileURL == entry.url.standardizedFileURL {
                 activeURL = nil
                 activeMap = nil
@@ -150,14 +191,33 @@ final class MobileLibraryStore {
         }
     }
 
-    func mutateActiveMap(_ block: (inout MindMapData) -> Void) {
+    func mutateActiveMap(label: String = "Edit", _ block: (inout MindMapData) -> Void) {
         guard var map = activeMap else { return }
+        let before = map
         block(&map)
+        guard map != before else { return }
+        undoHistory.record(previousState: before, label: label)
         map.modifiedAt = Date()
         map.syncRevision = (map.syncRevision ?? 0) + 1
         map.lastEditedByDeviceID = DropboxSyncEngine.deviceID
         map.lastEditedByDeviceName = DropboxSyncEngine.deviceName
         activeMap = map
+        saveActiveMap()
+        DropboxSyncEngine.shared.scheduleSyncSoon(delay: 10)
+    }
+
+    func undo() {
+        guard let current = activeMap,
+              let result = undoHistory.undo(current: current) else { return }
+        var restored = result.state
+        restored.modifiedAt = Date()
+        restored.syncRevision = (current.syncRevision ?? 0) + 1
+        restored.lastEditedByDeviceID = DropboxSyncEngine.deviceID
+        restored.lastEditedByDeviceName = DropboxSyncEngine.deviceName
+        activeMap = restored
+        if let sel = selectedNodeID, restored.nodes[sel] == nil {
+            selectedNodeID = restored.rootID
+        }
         saveActiveMap()
         DropboxSyncEngine.shared.scheduleSyncSoon(delay: 10)
     }
@@ -181,12 +241,55 @@ final class MobileLibraryStore {
         do {
             let restored = try MapPackageStore.restoreSnapshotBackup(backup, into: url)
             activeMap = restored
+            undoHistory.clear()
             refresh()
             lastToast = "Snapshot restored"
             DropboxSyncEngine.shared.scheduleSyncSoon(delay: 5)
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    func loadAllTodos() async -> [MobileTodoEntry] {
+        let entriesSnapshot = entries
+        let activeURLStd = activeURL?.standardizedFileURL
+        let activeMapSnapshot = activeMap
+        return await Task.detached(priority: .userInitiated) {
+            var result: [MobileTodoEntry] = []
+            for entry in entriesSnapshot {
+                let loaded: MindMapData?
+                if entry.url.standardizedFileURL == activeURLStd {
+                    loaded = activeMapSnapshot
+                } else {
+                    loaded = try? MapPackageStore.load(from: entry.url)
+                }
+                guard let map = loaded else { continue }
+                for node in map.nodes.values {
+                    guard let task = node.task else { continue }
+                    result.append(MobileTodoEntry(
+                        id: node.id,
+                        mapID: map.id,
+                        mapURL: entry.url,
+                        mapTitle: map.title,
+                        nodeID: node.id,
+                        title: node.title,
+                        isDone: task.isDone,
+                        dueDate: task.dueDate,
+                        priority: task.priority,
+                        isMilestone: task.isMilestone
+                    ))
+                }
+            }
+            return result.sorted {
+                if $0.isDone != $1.isDone { return !$0.isDone }
+                switch ($0.dueDate, $1.dueDate) {
+                case (let a?, let b?): return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): return $0.title < $1.title
+                }
+            }
+        }.value
     }
 
     func allTodos() -> [MobileTodoEntry] {
@@ -262,6 +365,7 @@ final class MobileLibraryStore {
         let topicID = items.first(where: { $0.name == "topic" })?.value.flatMap(UUID.init(uuidString:))
         if let mapID, let entry = entries.first(where: { $0.meta.id == mapID }) {
             openMap(entry, selectTopicID: topicID)
+            pendingDeepLinkMapID = entry.meta.id
         }
     }
 

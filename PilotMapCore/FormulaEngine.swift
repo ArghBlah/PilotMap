@@ -207,23 +207,31 @@ public enum FormulaEngine {
         return str
     }
 
-    public static func formatGroupedNumber(_ d: Double, maxDecimals: Int = 2) -> String {
-        guard d.isFinite else { return "#NUM!" }
-        let neg = d < -1e-12
-        let mag = abs(d)
-        let scale = pow(10.0, Double(maxDecimals))
-        let rounded = (mag * scale).rounded() / scale
-        let intPart = Int64(floor(rounded + 1e-12))
-        let fracVal = max(0.0, rounded - Double(intPart))
-
-        // Group integer part with commas (locale-independent)
+    private static func groupIntegerWithCommas(_ intPart: Int64) -> String {
         let intStr = String(intPart)
         var grouped = ""
         for (idx, ch) in intStr.reversed().enumerated() {
             if idx > 0 && idx % 3 == 0 { grouped.append(",") }
             grouped.append(ch)
         }
-        let intFormatted = String(grouped.reversed())
+        return String(grouped.reversed())
+    }
+
+    public static func formatGroupedNumber(_ d: Double, maxDecimals: Int = 2) -> String {
+        guard d.isFinite else { return "#NUM!" }
+        if abs(d) >= Double(Int64.max / 2) {
+            return String(format: "%.6g", d)
+        }
+        let neg = d < -1e-12
+        let mag = abs(d)
+        let scale = pow(10.0, Double(maxDecimals))
+        let rounded = (mag * scale).rounded() / scale
+        guard rounded < Double(Int64.max / 2) else {
+            return String(format: "%.6g", d)
+        }
+        let intPart = Int64(floor(rounded + 1e-12))
+        let fracVal = max(0.0, rounded - Double(intPart))
+        let intFormatted = groupIntegerWithCommas(intPart)
 
         var fracFormatted = ""
         if maxDecimals > 0 && fracVal > 1e-9 {
@@ -241,24 +249,52 @@ public enum FormulaEngine {
     public static func formatCurrency(_ d: Double, symbol: String = "$") -> String {
         guard d.isFinite else { return "#NUM!" }
         let sym = symbol.isEmpty ? "$" : symbol
+        if abs(d) >= Double(Int64.max / 2) {
+            let sign = d < 0 ? "-" : ""
+            return "\(sign)\(sym)\(String(format: "%.6g", abs(d)))"
+        }
         let neg = d < -1e-12
         let mag = abs(d)
         let rounded = (mag * 100.0).rounded() / 100.0
+        guard rounded < Double(Int64.max / 2) else {
+            let sign = neg ? "-" : ""
+            return "\(sign)\(sym)\(String(format: "%.6g", mag))"
+        }
         let intPart = Int64(floor(rounded + 1e-12))
         let cents = Int(((rounded - Double(intPart)) * 100.0).rounded())
-
-        let intStr = String(intPart)
-        var grouped = ""
-        for (idx, ch) in intStr.reversed().enumerated() {
-            if idx > 0 && idx % 3 == 0 { grouped.append(",") }
-            grouped.append(ch)
-        }
-        let intFormatted = String(grouped.reversed())
+        let intFormatted = groupIntegerWithCommas(intPart)
         let sign = (neg && !(intPart == 0 && cents == 0)) ? "-" : ""
         if cents == 0 {
             return "\(sign)\(sym)\(intFormatted)"
         }
         return "\(sign)\(sym)\(intFormatted).\(String(format: "%02d", cents))"
+    }
+
+    private static func collectScopeNodeIDs(for nodeID: UUID, scope: PropertyRollupScope, in map: MindMapData) -> [UUID] {
+        guard let node = map.nodes[nodeID] else { return [] }
+        switch scope {
+        case .directChildren:
+            return node.childIDs.filter { cid in
+                guard let c = map.nodes[cid] else { return false }
+                return !c.isCallout && !c.isSummary
+            }
+        case .allDescendants:
+            var result: [UUID] = []
+            var queue: [UUID] = node.childIDs
+            var head = 0
+            var visited = Set<UUID>([nodeID])
+            while head < queue.count {
+                let cid = queue[head]
+                head += 1
+                guard !visited.contains(cid), let c = map.nodes[cid] else { continue }
+                visited.insert(cid)
+                if !c.isCallout && !c.isSummary {
+                    result.append(cid)
+                }
+                queue.append(contentsOf: c.childIDs)
+            }
+            return result
+        }
     }
 
     // MARK: - Recursive Evaluator with Cycle Protection
@@ -351,28 +387,7 @@ public enum FormulaEngine {
         }
 
         private func targetNodeIDs(for nodeID: UUID, scope: PropertyRollupScope) -> [UUID] {
-            guard let node = map.nodes[nodeID] else { return [] }
-            switch scope {
-            case .directChildren:
-                return node.childIDs.filter { cid in
-                    guard let c = map.nodes[cid] else { return false }
-                    return !c.isCallout && !c.isSummary
-                }
-            case .allDescendants:
-                var result: [UUID] = []
-                var queue: [UUID] = node.childIDs
-                var visited = Set<UUID>([nodeID])
-                while !queue.isEmpty {
-                    let cid = queue.removeFirst()
-                    guard !visited.contains(cid), let c = map.nodes[cid] else { continue }
-                    visited.insert(cid)
-                    if !c.isCallout && !c.isSummary {
-                        result.append(cid)
-                    }
-                    queue.append(contentsOf: c.childIDs)
-                }
-                return result
-            }
+            FormulaEngine.collectScopeNodeIDs(for: nodeID, scope: scope, in: map)
         }
 
         mutating func evaluatePropertyByName(nodeID: UUID, name: String) -> EvaluatedValue? {
@@ -493,7 +508,7 @@ public enum FormulaEngine {
                 if ch == "(" { tokens.append(.lparen); i += 1; continue }
                 if ch == ")" { tokens.append(.rparen); i += 1; continue }
                 if ch == "," { tokens.append(.comma); i += 1; continue }
-                if ch == "." { tokens.append(.dot); i += 1; continue }
+                if ch == "." && !(i + 1 < chars.count && chars[i + 1].isNumber) { tokens.append(.dot); i += 1; continue }
 
                 // Bracketed property name: [Unit Cost]
                 if ch == "[" {
@@ -758,28 +773,7 @@ public enum FormulaEngine {
         }
 
         private func scopeTargetIDs(scope: PropertyRollupScope) -> [UUID] {
-            guard let node = evaluator.map.nodes[nodeID] else { return [] }
-            switch scope {
-            case .directChildren:
-                return node.childIDs.filter { cid in
-                    guard let c = evaluator.map.nodes[cid] else { return false }
-                    return !c.isCallout && !c.isSummary
-                }
-            case .allDescendants:
-                var result: [UUID] = []
-                var queue: [UUID] = node.childIDs
-                var visited = Set<UUID>([nodeID])
-                while !queue.isEmpty {
-                    let cid = queue.removeFirst()
-                    guard !visited.contains(cid), let c = evaluator.map.nodes[cid] else { continue }
-                    visited.insert(cid)
-                    if !c.isCallout && !c.isSummary {
-                        result.append(cid)
-                    }
-                    queue.append(contentsOf: c.childIDs)
-                }
-                return result
-            }
+            FormulaEngine.collectScopeNodeIDs(for: nodeID, scope: scope, in: evaluator.map)
         }
 
         private mutating func resolveScopeValues(scope: PropertyRollupScope, propName: String) -> [EvaluatedValue] {

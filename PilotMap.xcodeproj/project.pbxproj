@@ -17,6 +17,7 @@
 		0E30412D91367726EEC34DBA /* SanitizedExportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31ED5E4EB01B321B7BB3A054 /* SanitizedExportSheet.swift */; };
 		0E6B8D2C23A7F60E5AD893CE /* PilotMailBridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C720A13E6365F9565CC1F21D /* PilotMailBridgeClient.swift */; };
 		0E903C4E1D19823A2E6BCE17 /* DropboxSyncSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2298CD3B99A7E0D633877A6 /* DropboxSyncSheet.swift */; };
+		1218FF349ED8A2596272E966 /* FilesInspectorTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95E1F0B7AFC408CC7F832B43 /* FilesInspectorTab.swift */; };
 		1CE4329BADA3B47EDE586682 /* GanttChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7906413063196DC86957E71E /* GanttChartView.swift */; };
 		1E68326E92CE6C9AF97BFBED /* LibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */; };
 		1FF7CB85A695AC80F82425D4 /* MapTemplateLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27875C331402848AE0770F1 /* MapTemplateLibrary.swift */; };
@@ -31,7 +32,9 @@
 		2C0EBB4E5179D1B7BD166457 /* PilotMapMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E1F9F9876AA09FEAFFF8523 /* PilotMapMobileApp.swift */; };
 		2D6A25B7020F57DEB25D2ADA /* SVGExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE202F9806C8CDED4B22D29C /* SVGExporter.swift */; };
 		306F3EF02C403B7BA67B8FA4 /* MobileCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D75CDBF254F2BC37F93BE544 /* MobileCanvasView.swift */; };
+		30DD6F5EEE444DE0BF28F3FD /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 8A9837F70DDB690D826E4115 /* Localizable.xcstrings */; };
 		31AF78ABE0504347BB0505AC /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B370BC3D2388D56DEE3FAC /* KeychainStore.swift */; };
+		34A09871169E081D8C6F7B0A /* StyleInspectorTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = C530B2136FF5F2B581AC3A39 /* StyleInspectorTab.swift */; };
 		36A7C9AB279A32A8AFE92FA0 /* DocumentLinkResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0FDEAA55C1B5E1F01CD4622 /* DocumentLinkResolver.swift */; };
 		3922F3E563C42CAA7180E195 /* DropboxSyncEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70B8A30EAE3318DDEC0D3E3E /* DropboxSyncEngine.swift */; };
 		402B9B021F5309838AA67A77 /* TopicTextMeasurer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */; };
@@ -57,6 +60,7 @@
 		626EEE3AB5B0FC6F1236E296 /* ProjectPlanningEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA0169A4CDDECE353B74A20 /* ProjectPlanningEngine.swift */; };
 		63C59B61E90A7AB7D18DAFCF /* PilotMapCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; };
 		6617607176DEAC346253918E /* MapPackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99671D12950CE14FF3720F66 /* MapPackageStore.swift */; };
+		6682CDE6FAB14C7C0CF57E24 /* PilotMapLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2C7F681F926D08C7B7642F2 /* PilotMapLog.swift */; };
 		6B004C2EAD3CD77A6939E26F /* HTML5Exporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 598872EF3D2864479545B95A /* HTML5Exporter.swift */; };
 		6B91D11A4B2FF77437F2BD7D /* MobileOutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F930323B719C8C7DFE2C9040 /* MobileOutlineView.swift */; };
 		7022B42CED05F40000441422 /* MapDocumentController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00EA693530418371F606C41 /* MapDocumentController.swift */; };
@@ -64,11 +68,14 @@
 		74E537EA79A883B7D0B343B1 /* VectorIconDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA4AEAC9260B9C25002D0A6E /* VectorIconDrawer.swift */; };
 		75419D00C04C3BF890E0772D /* MapModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E460D5A4C99D08660140A4D4 /* MapModels.swift */; };
 		77DB12D310D76CE44021FB4D /* SmartRulesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5794086A193B82A721A48B54 /* SmartRulesSheet.swift */; };
+		7C482FF10B3AD1D3F867B88F /* PilotMapLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2C7F681F926D08C7B7642F2 /* PilotMapLog.swift */; };
 		7FBF436DEA52791172EF805F /* MailFolderBrowserSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 721CA6EE3E81E32407100EF3 /* MailFolderBrowserSheet.swift */; };
 		86F548D734905D8FC0A27AC4 /* MapPackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99671D12950CE14FF3720F66 /* MapPackageStore.swift */; };
 		8A0AECBE979ED07AB5730F9B /* OutlineExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5AF559B089CE60A549E50CA /* OutlineExporter.swift */; };
+		8AE519E8D858C2D36CD62D1B /* TaskAndLinksInspectorTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9BF0C8837120E6A69F430D9 /* TaskAndLinksInspectorTab.swift */; };
 		8B68BADFB72EC441DCEC6C71 /* EmailReaderSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1626372AB645A79CCD52446 /* EmailReaderSheet.swift */; };
 		8D47B5F8330C1F712BE645BC /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D2891F882CD8EB56769FDA /* ContentView.swift */; };
+		93DDD442B72157EF78571619 /* NotesInspectorTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CAAC54663B0B8AC2E439E16 /* NotesInspectorTab.swift */; };
 		95367BCBE79D6C87D87406A1 /* MapIndexSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6801B325C6B91B4FB003189 /* MapIndexSidebarView.swift */; };
 		9707E76ED31B9C9C62FDF7EE /* AttachFilePromptSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F765B721E13761514FC1463 /* AttachFilePromptSheet.swift */; };
 		99827C1413916B1EA8FCC9F3 /* MiniMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15265B61A63AD182E0AC810 /* MiniMapView.swift */; };
@@ -100,6 +107,7 @@
 		E05BC465DFA80FF545E2EB97 /* PowerFilterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97D54A7D1FAFC6698C4452B1 /* PowerFilterView.swift */; };
 		E175C220F1D06DF6E92D2F4E /* MapFilterEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1793693F98F989056F496B93 /* MapFilterEngine.swift */; };
 		E2481AACC7603C429DE6E691 /* PilotMapCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		E295EF53CF5708781204379D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B6DCDE1F5E23E04301D70E2D /* PrivacyInfo.xcprivacy */; };
 		E35150EE0B0E566285A2E32F /* OfficeDocumentCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8DDDF018B1E474BCA88DEE /* OfficeDocumentCodec.swift */; };
 		E831C6CF9385E4E0D5B21202 /* SmartRulesEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 310A9DEFA8FF699F5CEEBF90 /* SmartRulesEngine.swift */; };
 		EA4D27CC6F96AF4A682ABB75 /* FormulaEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A243D7B880C37C79F7BD1DE9 /* FormulaEngine.swift */; };
@@ -207,6 +215,7 @@
 		1F08C1AD8446995797FBB6DA /* MapThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapThemePalette.swift; sourceTree = "<group>"; };
 		28029343336242E9A1502B39 /* ThemeEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeEditorSheet.swift; sourceTree = "<group>"; };
 		2B590D45237777EC3077ED9C /* PilotMapShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PilotMapShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		2CAAC54663B0B8AC2E439E16 /* NotesInspectorTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesInspectorTab.swift; sourceTree = "<group>"; };
 		310A9DEFA8FF699F5CEEBF90 /* SmartRulesEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartRulesEngine.swift; sourceTree = "<group>"; };
 		31ED5E4EB01B321B7BB3A054 /* SanitizedExportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SanitizedExportSheet.swift; sourceTree = "<group>"; };
 		34AA21617CF4E3B27E1C775D /* DropdownPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropdownPicker.swift; sourceTree = "<group>"; };
@@ -234,8 +243,10 @@
 		7906413063196DC86957E71E /* GanttChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GanttChartView.swift; sourceTree = "<group>"; };
 		7A8DDDF018B1E474BCA88DEE /* OfficeDocumentCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeDocumentCodec.swift; sourceTree = "<group>"; };
 		7A93800DBBB4C00527377ACE /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		8A9837F70DDB690D826E4115 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		8BD14C59C2C4BD873627878D /* IconTagBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconTagBoardView.swift; sourceTree = "<group>"; };
 		8E22A34AF2964408F915C7E6 /* PilotMailPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMailPickerSheet.swift; sourceTree = "<group>"; };
+		95E1F0B7AFC408CC7F832B43 /* FilesInspectorTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesInspectorTab.swift; sourceTree = "<group>"; };
 		97D54A7D1FAFC6698C4452B1 /* PowerFilterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerFilterView.swift; sourceTree = "<group>"; };
 		99671D12950CE14FF3720F66 /* MapPackageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapPackageStore.swift; sourceTree = "<group>"; };
 		99D2891F882CD8EB56769FDA /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -247,15 +258,19 @@
 		A0FDEAA55C1B5E1F01CD4622 /* DocumentLinkResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentLinkResolver.swift; sourceTree = "<group>"; };
 		A243D7B880C37C79F7BD1DE9 /* FormulaEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormulaEngine.swift; sourceTree = "<group>"; };
 		A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineTopicEditorOverlay.swift; sourceTree = "<group>"; };
+		A9BF0C8837120E6A69F430D9 /* TaskAndLinksInspectorTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskAndLinksInspectorTab.swift; sourceTree = "<group>"; };
 		AA8DB6759054C6121868CCB7 /* MindMapCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MindMapCanvasView.swift; sourceTree = "<group>"; };
 		AF649B51EB9FF361048AEC66 /* MapSanitizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapSanitizer.swift; sourceTree = "<group>"; };
 		B5AF559B089CE60A549E50CA /* OutlineExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineExporter.swift; sourceTree = "<group>"; };
 		B6801B325C6B91B4FB003189 /* MapIndexSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapIndexSidebarView.swift; sourceTree = "<group>"; };
+		B6DCDE1F5E23E04301D70E2D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B8746A04D77F961D3AF4307E /* PilotMapTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PilotMapTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB8A818A09142C235CF5C7A0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BE202F9806C8CDED4B22D29C /* SVGExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGExporter.swift; sourceTree = "<group>"; };
 		C00EA693530418371F606C41 /* MapDocumentController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapDocumentController.swift; sourceTree = "<group>"; };
 		C1CC2CB1F1CB2E42EBEA17E2 /* MobileLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileLibraryStore.swift; sourceTree = "<group>"; };
+		C2C7F681F926D08C7B7642F2 /* PilotMapLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMapLog.swift; sourceTree = "<group>"; };
+		C530B2136FF5F2B581AC3A39 /* StyleInspectorTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleInspectorTab.swift; sourceTree = "<group>"; };
 		C720A13E6365F9565CC1F21D /* PilotMailBridgeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMailBridgeClient.swift; sourceTree = "<group>"; };
 		D407C174D946E907AC8920E9 /* TemplatePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatePickerSheet.swift; sourceTree = "<group>"; };
 		D43B3E094847820CCA23EBC3 /* LayoutEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEngine.swift; sourceTree = "<group>"; };
@@ -337,6 +352,7 @@
 				A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */,
 				4FDCC0DA1D6F521435D977DB /* InspectorView.swift */,
 				DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */,
+				8A9837F70DDB690D826E4115 /* Localizable.xcstrings */,
 				721CA6EE3E81E32407100EF3 /* MailFolderBrowserSheet.swift */,
 				198B6921CAD4A944218A4705 /* MapCanvasRenderer.swift */,
 				C00EA693530418371F606C41 /* MapDocumentController.swift */,
@@ -359,6 +375,7 @@
 				DAB02E778271E2B0EFA374B2 /* TodoEditorSheet.swift */,
 				6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */,
 				DA4AEAC9260B9C25002D0A6E /* VectorIconDrawer.swift */,
+				D19951484AA3B02D353A8E6D /* Inspector */,
 			);
 			path = PilotMap;
 			sourceTree = "<group>";
@@ -388,6 +405,7 @@
 				4DF45F24A16C618DCDADEFEE /* MobileSyncSheet.swift */,
 				9A6A5AD30983E358E193B183 /* MobileTopicDetailSheet.swift */,
 				6E1F9F9876AA09FEAFFF8523 /* PilotMapMobileApp.swift */,
+				B6DCDE1F5E23E04301D70E2D /* PrivacyInfo.xcprivacy */,
 			);
 			path = PilotMapMobile;
 			sourceTree = "<group>";
@@ -424,6 +442,7 @@
 				7A8DDDF018B1E474BCA88DEE /* OfficeDocumentCodec.swift */,
 				68A5CAC08AF873B0FB9DF7BD /* OfficeExporter.swift */,
 				B5AF559B089CE60A549E50CA /* OutlineExporter.swift */,
+				C2C7F681F926D08C7B7642F2 /* PilotMapLog.swift */,
 				9FA0169A4CDDECE353B74A20 /* ProjectPlanningEngine.swift */,
 				310A9DEFA8FF699F5CEEBF90 /* SmartRulesEngine.swift */,
 				BE202F9806C8CDED4B22D29C /* SVGExporter.swift */,
@@ -432,6 +451,17 @@
 				5D3DAF0A560467B23D4B68EB /* ViewportMath.swift */,
 			);
 			path = PilotMapCore;
+			sourceTree = "<group>";
+		};
+		D19951484AA3B02D353A8E6D /* Inspector */ = {
+			isa = PBXGroup;
+			children = (
+				95E1F0B7AFC408CC7F832B43 /* FilesInspectorTab.swift */,
+				2CAAC54663B0B8AC2E439E16 /* NotesInspectorTab.swift */,
+				C530B2136FF5F2B581AC3A39 /* StyleInspectorTab.swift */,
+				A9BF0C8837120E6A69F430D9 /* TaskAndLinksInspectorTab.swift */,
+			);
+			path = Inspector;
 			sourceTree = "<group>";
 		};
 		E8AFF93B5C2EB27D777FE267 /* PilotMapTests */ = {
@@ -627,6 +657,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F65B5633F0179ED768FD2F71 /* Assets.xcassets in Resources */,
+				E295EF53CF5708781204379D /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -635,6 +666,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5C7D2897C8012B5B14161C44 /* Assets.xcassets in Resources */,
+				30DD6F5EEE444DE0BF28F3FD /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -653,6 +685,7 @@
 				0E903C4E1D19823A2E6BCE17 /* DropboxSyncSheet.swift in Sources */,
 				2B472453BD6009DDAAB376F0 /* DropdownPicker.swift in Sources */,
 				8B68BADFB72EC441DCEC6C71 /* EmailReaderSheet.swift in Sources */,
+				1218FF349ED8A2596272E966 /* FilesInspectorTab.swift in Sources */,
 				1CE4329BADA3B47EDE586682 /* GanttChartView.swift in Sources */,
 				4D82885FE32A1725DDBF2BF0 /* GlobalSearchSheet.swift in Sources */,
 				AFFBCE023106462C95079598 /* IconTagBoardView.swift in Sources */,
@@ -666,6 +699,7 @@
 				9E031964F597F8751A129A6A /* MapThemePalette.swift in Sources */,
 				C79412F31AA87D79B7D5E3DE /* MindMapCanvasView.swift in Sources */,
 				99827C1413916B1EA8FCC9F3 /* MiniMapView.swift in Sources */,
+				93DDD442B72157EF78571619 /* NotesInspectorTab.swift in Sources */,
 				0543E82FADC1FCB663304F2C /* OutlineView.swift in Sources */,
 				0E6B8D2C23A7F60E5AD893CE /* PilotMailBridgeClient.swift in Sources */,
 				BABBABAC54AA9C9516CC5A21 /* PilotMailPickerSheet.swift in Sources */,
@@ -676,6 +710,8 @@
 				5057AE388E574790CDF6198C /* QuickCaptureView.swift in Sources */,
 				0E30412D91367726EEC34DBA /* SanitizedExportSheet.swift in Sources */,
 				77DB12D310D76CE44021FB4D /* SmartRulesSheet.swift in Sources */,
+				34A09871169E081D8C6F7B0A /* StyleInspectorTab.swift in Sources */,
+				8AE519E8D858C2D36CD62D1B /* TaskAndLinksInspectorTab.swift in Sources */,
 				575639C18DD9AC6A0BCA72C6 /* TemplatePickerSheet.swift in Sources */,
 				AB966270896D7401BB89B5EE /* ThemeEditorSheet.swift in Sources */,
 				FF271BEF162ECBD19DDD743D /* TodoEditorSheet.swift in Sources */,
@@ -720,6 +756,7 @@
 				EF65D211A8993F3BFE6BC113 /* OfficeDocumentCodec.swift in Sources */,
 				DAABD7E5705633DC363F808C /* OfficeExporter.swift in Sources */,
 				0559FA69E2F5F276607B54C3 /* OutlineExporter.swift in Sources */,
+				6682CDE6FAB14C7C0CF57E24 /* PilotMapLog.swift in Sources */,
 				4B920E9DFE0C514B374312F6 /* ProjectPlanningEngine.swift in Sources */,
 				08FB123EFFC566EBD1C2791A /* SVGExporter.swift in Sources */,
 				E831C6CF9385E4E0D5B21202 /* SmartRulesEngine.swift in Sources */,
@@ -757,6 +794,7 @@
 				E35150EE0B0E566285A2E32F /* OfficeDocumentCodec.swift in Sources */,
 				55036A275E2B696F87F2E267 /* OfficeExporter.swift in Sources */,
 				8A0AECBE979ED07AB5730F9B /* OutlineExporter.swift in Sources */,
+				7C482FF10B3AD1D3F867B88F /* PilotMapLog.swift in Sources */,
 				626EEE3AB5B0FC6F1236E296 /* ProjectPlanningEngine.swift in Sources */,
 				2D6A25B7020F57DEB25D2ADA /* SVGExporter.swift in Sources */,
 				9E8A1F872A42008D677E1626 /* SmartRulesEngine.swift in Sources */,
@@ -808,8 +846,9 @@
 		0ACD8534E7515DF7224E6E6E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_IDENTITY = "";
-				CURRENT_PROJECT_VERSION = 15;
+				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
@@ -818,7 +857,6 @@
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @loader_path/Frameworks";
-				MARKETING_VERSION = 1.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapCore;
 				PRODUCT_MODULE_NAME = PilotMapCore;
 				PRODUCT_NAME = PilotMapCore;
@@ -832,11 +870,11 @@
 		14CB65CE2335F7B970BD0F12 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CURRENT_PROJECT_VERSION = 15;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PilotMapShareExtension/PilotMapShareExtension.entitlements;
 				INFOPLIST_FILE = PilotMapShareExtension/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapMobile.ShareExtension;
 				PRODUCT_NAME = PilotMapShareExtension;
 				SDKROOT = iphoneos;
@@ -849,13 +887,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PilotMapMobile/PilotMapMobile.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 15;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = PilotMapMobile/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapMobile;
 				PRODUCT_NAME = PilotMapMobile;
 				SDKROOT = iphoneos;
@@ -949,6 +986,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 16;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = MQ44N8J7VB;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -970,12 +1008,14 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.8.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -1014,13 +1054,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PilotMapMobile/PilotMapMobile.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 15;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = PilotMapMobile/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapMobile;
 				PRODUCT_NAME = PilotMapMobile;
 				SDKROOT = iphoneos;
@@ -1031,8 +1070,9 @@
 		9CF3E863040F7CBB6190EC42 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_IDENTITY = "";
-				CURRENT_PROJECT_VERSION = 15;
+				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
@@ -1041,7 +1081,6 @@
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @loader_path/Frameworks";
-				MARKETING_VERSION = 1.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapCore;
 				PRODUCT_MODULE_NAME = PilotMapCore;
 				PRODUCT_NAME = PilotMapCore;
@@ -1087,6 +1126,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 16;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = MQ44N8J7VB;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -1102,11 +1142,13 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.8.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -1135,11 +1177,11 @@
 		FD9CF11073CDB2E3393A7422 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CURRENT_PROJECT_VERSION = 15;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PilotMapShareExtension/PilotMapShareExtension.entitlements;
 				INFOPLIST_FILE = PilotMapShareExtension/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapMobile.ShareExtension;
 				PRODUCT_NAME = PilotMapShareExtension;
 				SDKROOT = iphoneos;

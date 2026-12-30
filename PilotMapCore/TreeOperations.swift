@@ -1044,6 +1044,23 @@ extension MindMapData {
             }
         }
         relationships.removeAll { $0.fromID == $0.toID }
+        // Clean up dangling summary references and dependencies pointing at absorbed IDs
+        let absorbedSet = Set(absorbed)
+        summaries.removeAll { absorbedSet.contains($0.summaryTopicID) || absorbedSet.contains($0.parentID) }
+        for i in summaries.indices {
+            summaries[i].childIDs.removeAll { absorbedSet.contains($0) }
+        }
+        summaries.removeAll { $0.childIDs.isEmpty }
+        for id in Array(nodes.keys) {
+            if var node = nodes[id], var task = node.task, !task.dependencies.isEmpty {
+                let before = task.dependencies.count
+                task.dependencies.removeAll { absorbedSet.contains($0.predecessorID) }
+                if task.dependencies.count != before {
+                    node.task = task
+                    nodes[id] = node
+                }
+            }
+        }
         modifiedAt = Date()
         return primaryID
     }
@@ -1353,7 +1370,7 @@ extension MindMapData {
 
             guard let finalStart = requiredStart else { continue }
             let oldStart = startMap[succ]
-            if oldStart == nil || finalStart > oldStart! {
+            if oldStart.map({ finalStart > $0 }) ?? true {
                 let finalEnd = isMile ? finalStart : ProjectPlanningEngine.addDays(dur - 1, to: finalStart, calendar: calendar)
                 startMap[succ] = finalStart
                 endMap[succ] = finalEnd

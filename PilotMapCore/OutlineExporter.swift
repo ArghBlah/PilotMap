@@ -1,12 +1,12 @@
 import Foundation
 
 public enum OutlineExporter {
-    private static let dayFormatter: DateFormatter = {
+    private static func makeDayFormatter() -> DateFormatter {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
         df.locale = Locale(identifier: "en_US_POSIX")
         return df
-    }()
+    }
 
     // MARK: - Markdown Export (9.2)
 
@@ -32,8 +32,9 @@ public enum OutlineExporter {
             if let t = node.task {
                 var bits: [String] = []
                 if t.isMilestone { bits.append("Milestone") }
-                if let s = t.startDate { bits.append("Start: \(dayFormatter.string(from: s))") }
-                if let d = t.dueDate { bits.append("Due: \(dayFormatter.string(from: d))") }
+                let dayFmt = makeDayFormatter()
+                if let s = t.startDate { bits.append("Start: \(dayFmt.string(from: s))") }
+                if let d = t.dueDate { bits.append("Due: \(dayFmt.string(from: d))") }
                 if !t.assignees.isEmpty { bits.append("Assignees: \(t.assignees.joined(separator: ", "))") }
                 if let m = projectPlan.metrics(for: node.id), m.totalPlannedCost > 0 {
                     bits.append("Cost: \(FormulaEngine.formatCurrency(m.totalPlannedCost, symbol: map.projectSettings.currencySymbol))")
@@ -227,9 +228,15 @@ public enum OutlineExporter {
     }
 
     static func escapeXML(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
+        let cleaned = String(s.unicodeScalars.filter { sc in
+            let v = sc.value
+            if v == 0x09 || v == 0x0A || v == 0x0D { return true }
+            return v >= 0x20
+        })
+        return cleaned.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "'", with: "&apos;")
     }
 
     static func escapeXMLAttr(_ s: String) -> String {

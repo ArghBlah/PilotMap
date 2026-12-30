@@ -17,6 +17,7 @@ struct EmailReaderSheet: View {
     @State private var snapshot: EmailSnapshotPackage?
     @State private var selectedMessageIndex: Int = 0
     @State private var loadError: String?
+    @State private var allowRemoteImages: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,6 +49,15 @@ struct EmailReaderSheet: View {
                     .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button {
+                    allowRemoteImages.toggle()
+                } label: {
+                    Label(allowRemoteImages ? "Hide Images" : "Load Images", systemImage: allowRemoteImages ? "eye.slash" : "photo")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Remote images are blocked by default to protect your privacy")
+
                 Button {
                     onOpenInPilotMail()
                 } label: {
@@ -125,7 +135,7 @@ struct EmailReaderSheet: View {
                 Divider()
 
                 if !msg.htmlBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    SafeEmailWebView(html: msg.htmlBody)
+                    SafeEmailWebView(html: msg.htmlBody, allowRemoteImages: allowRemoteImages)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
@@ -155,7 +165,7 @@ struct EmailReaderSheet: View {
             }
         }
         .frame(minWidth: 680, idealWidth: 780, minHeight: 500, idealHeight: 580)
-        .task {
+        .task(id: reader.id) {
             loadSnapshot()
         }
     }
@@ -177,9 +187,11 @@ struct EmailReaderSheet: View {
 
 private struct SafeEmailWebView: NSViewRepresentable {
     let html: String
+    let allowRemoteImages: Bool
 
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .nonPersistent()
         cfg.defaultWebpagePreferences.allowsContentJavaScript = false
         let prefs = WKPreferences()
         prefs.javaScriptCanOpenWindowsAutomatically = false
@@ -190,14 +202,18 @@ private struct SafeEmailWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
+        let imgPolicy = allowRemoteImages ? "data: https:" : "data:"
         let wrapped = """
         <!doctype html>
         <html>
         <head>
         <meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; font-src data:;">
+        <meta name="color-scheme" content="light dark">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imgPolicy); style-src 'unsafe-inline'; font-src data:; form-action 'none';">
         <style>
+          :root { color-scheme: light dark; }
           body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; line-height: 1.48; margin: 16px; color: #1d1d1f; word-wrap: break-word; }
+          @media (prefers-color-scheme: dark) { body { color: #ececf1; background: #1e1e20; } a { color: #7aa7ff; } blockquote { border-left-color: #4b5563; color: #9ca3af; } }
           img { max-width: 100%; height: auto; }
           pre, code { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; }
           blockquote { border-left: 3px solid #d1d5db; margin: 8px 0; padding-left: 10px; color: #555; }
@@ -214,15 +230,31 @@ private struct SafeEmailWebView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastHTML: String = ""
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-                NSWorkspace.shared.open(url)
+        private static let allowedSchemes: Set<String> = ["http", "https", "mailto"]
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+        ) {
+            let url = navigationAction.request.url
+            if navigationAction.navigationType == .linkActivated {
+                if let url, let scheme = url.scheme?.lowercased(), Self.allowedSchemes.contains(scheme) {
+                    NSWorkspace.shared.open(url)
+                } else {
+                    PilotMapLog.security.warning("Blocked unsafe link scheme in email viewer")
+                }
                 decisionHandler(.cancel)
                 return
             }
-            decisionHandler(.allow)
+            if url == nil || url?.absoluteString == "about:blank" {
+                decisionHandler(.allow)
+            } else {
+                decisionHandler(.cancel)
+            }
         }
     }
 }

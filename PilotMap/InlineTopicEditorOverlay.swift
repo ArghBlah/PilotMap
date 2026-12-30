@@ -10,24 +10,25 @@ final class InlineEditorTextView: NSTextView {
 
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        // Return / Enter
-        if event.keyCode == 36 || event.keyCode == 76 {
-            if mods.contains(.shift) || mods.contains(.option) {
-                insertNewline(nil)
+        let chars = event.charactersIgnoringModifiers ?? ""
+        if let scalar = chars.unicodeScalars.first {
+            switch Int(scalar.value) {
+            case 13, 3: // Return / Enter
+                if mods.contains(.shift) || mods.contains(.option) {
+                    insertNewline(nil)
+                    return
+                }
+                onCommit?(string, false)
                 return
+            case 9: // Tab
+                onCommit?(string, true)
+                return
+            case 27: // Escape
+                onCancel?()
+                return
+            default:
+                break
             }
-            onCommit?(string, false)
-            return
-        }
-        // Tab
-        if event.keyCode == 48 {
-            onCommit?(string, true)
-            return
-        }
-        // Escape
-        if event.keyCode == 53 {
-            onCancel?()
-            return
         }
         super.keyDown(with: event)
     }

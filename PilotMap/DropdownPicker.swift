@@ -25,6 +25,7 @@ struct DropdownPicker<SelectionValue: Hashable>: View {
 
     @State private var isPresented: Bool = false
     @State private var hoveredID: SelectionValue?
+    @FocusState private var isFocused: Bool
 
     private var selectedOption: DropdownOption<SelectionValue>? {
         options.first { $0.value == selection }
@@ -59,11 +60,14 @@ struct DropdownPicker<SelectionValue: Hashable>: View {
             .background(Color(nsColor: .controlColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(isPresented ? Color.accentColor : Color.primary.opacity(0.16), lineWidth: isPresented ? 1.2 : 0.8)
+                    .strokeBorder((isPresented || isFocused) ? Color.accentColor : Color.primary.opacity(0.16), lineWidth: (isPresented || isFocused) ? 1.4 : 0.8)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focused($isFocused)
+        .accessibilityLabel("Selection menu")
+        .accessibilityValue(selectedOption?.title ?? "")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -124,6 +128,7 @@ struct DropdownActionPopover<Content: View>: View {
     var systemImage: String? = nil
     @Binding var isPresented: Bool
     @ViewBuilder let content: () -> Content
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         Button {
@@ -145,11 +150,13 @@ struct DropdownActionPopover<Content: View>: View {
             .background(Color(nsColor: .controlColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(isPresented ? Color.accentColor : Color.primary.opacity(0.16), lineWidth: isPresented ? 1.2 : 0.8)
+                    .strokeBorder((isPresented || isFocused) ? Color.accentColor : Color.primary.opacity(0.16), lineWidth: (isPresented || isFocused) ? 1.4 : 0.8)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focused($isFocused)
+        .accessibilityLabel(title)
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             content()
         }

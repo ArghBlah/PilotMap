@@ -15,7 +15,7 @@ struct MailFolderBrowserSheet: View {
     @State private var emails: [PilotMailEmailSummaryDTO] = []
     @State private var isLoading: Bool = true
     @State private var errorMessage: String?
-    @State private var busyID: String?
+    @State private var busyIDs: Set<String> = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -81,14 +81,14 @@ struct MailFolderBrowserSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if busyID == em.key {
+                        if busyIDs.contains(em.key) {
                             ProgressView().controlSize(.small)
                         } else {
                             Button("Add as Subtopic") {
-                                busyID = em.key
+                                busyIDs.insert(em.key)
                                 Task {
                                     await controller.embedEmailAsNewChild(em, parentID: browser.nodeID)
-                                    busyID = nil
+                                    busyIDs.remove(em.key)
                                 }
                             }
                             .controlSize(.small)
@@ -98,7 +98,7 @@ struct MailFolderBrowserSheet: View {
                 }
             }
         }
-        .frame(width: 600, height: 480)
+        .frame(minWidth: 540, idealWidth: 620, minHeight: 420, idealHeight: 500)
         .task {
             await load()
         }

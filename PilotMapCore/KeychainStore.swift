@@ -4,17 +4,35 @@ import Security
 public enum KeychainStore {
     private static let service = "com.ErikSebellinRoss.PilotMap"
 
-    public static func save(_ value: String, for account: String) {
+    @discardableResult
+    public static func save(_ value: String, for account: String) -> Bool {
         let data = Data(value.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary)
-        var attrs = query
-        attrs[kSecValueData as String] = data
-        SecItemAdd(attrs as CFDictionary, nil)
+        let updateAttrs: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return true
+        }
+        if updateStatus == errSecItemNotFound {
+            var addAttrs = query
+            addAttrs[kSecValueData as String] = data
+            addAttrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let addStatus = SecItemAdd(addAttrs as CFDictionary, nil)
+            if addStatus == errSecSuccess {
+                return true
+            }
+            PilotMapLog.security.error("Keychain SecItemAdd failed with OSStatus \(addStatus)")
+            return false
+        }
+        PilotMapLog.security.error("Keychain SecItemUpdate failed with OSStatus \(updateStatus)")
+        return false
     }
 
     public static func load(_ account: String) -> String? {
@@ -26,19 +44,29 @@ public enum KeychainStore {
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else {
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            return nil
+        }
+        guard status == errSecSuccess, let data = result as? Data else {
+            PilotMapLog.security.error("Keychain SecItemCopyMatching failed with OSStatus \(status)")
             return nil
         }
         return String(data: data, encoding: .utf8)
     }
 
-    public static func delete(_ account: String) {
+    @discardableResult
+    public static func delete(_ account: String) -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        if status == errSecSuccess || status == errSecItemNotFound {
+            return true
+        }
+        PilotMapLog.security.error("Keychain SecItemDelete failed with OSStatus \(status)")
+        return false
     }
 }

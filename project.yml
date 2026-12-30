@@ -8,6 +8,9 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "1.8.0"
+    CURRENT_PROJECT_VERSION: "16"
     DEVELOPMENT_TEAM: "MQ44N8J7VB"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
@@ -36,8 +39,8 @@ targets:
       path: PilotMap/Info.plist
       properties:
         CFBundleDisplayName: PilotMap
-        CFBundleShortVersionString: "1.7.2"
-        CFBundleVersion: "15"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.productivity
         NSHighResolutionCapable: true
         NSPrincipalClass: NSApplication
@@ -102,8 +105,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapCore
         PRODUCT_NAME: PilotMapCore
         PRODUCT_MODULE_NAME: PilotMapCore
-        MARKETING_VERSION: "1.7.2"
-        CURRENT_PROJECT_VERSION: "15"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
         TARGETED_DEVICE_FAMILY: "1"
         IPHONEOS_DEPLOYMENT_TARGET: "18.0"
         GENERATE_INFOPLIST_FILE: "YES"
@@ -117,6 +119,7 @@ targets:
       - path: PilotMapShareExtension
         excludes:
           - Info.plist
+          - PilotMapShareExtension.entitlements
     dependencies:
       - target: PilotMapCoreiOS
         embed: false
@@ -124,8 +127,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapMobile.ShareExtension
         PRODUCT_NAME: PilotMapShareExtension
-        MARKETING_VERSION: "1.7.2"
-        CURRENT_PROJECT_VERSION: "15"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        CODE_SIGN_ENTITLEMENTS: PilotMapShareExtension/PilotMapShareExtension.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         IPHONEOS_DEPLOYMENT_TARGET: "18.0"
         INFOPLIST_FILE: PilotMapShareExtension/Info.plist
@@ -138,6 +141,7 @@ targets:
       - path: PilotMapMobile
         excludes:
           - Info.plist
+          - PilotMapMobile.entitlements
     dependencies:
       - target: PilotMapCoreiOS
         embed: true
@@ -147,8 +151,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapMobile
         PRODUCT_NAME: PilotMapMobile
-        MARKETING_VERSION: "1.7.2"
-        CURRENT_PROJECT_VERSION: "15"
+        CODE_SIGN_ENTITLEMENTS: PilotMapMobile/PilotMapMobile.entitlements
         IPHONEOS_DEPLOYMENT_TARGET: "18.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: PilotMapMobile/Info.plist

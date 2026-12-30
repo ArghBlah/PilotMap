@@ -288,9 +288,11 @@ public enum ProjectPlanningEngine {
             }
         }
         var queue: [UUID] = leafIDs.filter { (inDegree[$0] ?? 0) == 0 }
+        var head = 0
         var ordered: [UUID] = []
-        while !queue.isEmpty {
-            let cur = queue.removeFirst()
+        while head < queue.count {
+            let cur = queue[head]
+            head += 1
             ordered.append(cur)
             for next in outgoing[cur] ?? [] {
                 inDegree[next, default: 0] -= 1
@@ -623,6 +625,7 @@ public enum ProjectPlanningEngine {
             let children = regularChildren(of: id)
             if children.contains(where: { criticalIDs.contains($0) }) {
                 m.isCritical = true
+                criticalIDs.insert(id)
                 metricsByNode[id] = m
             }
         }

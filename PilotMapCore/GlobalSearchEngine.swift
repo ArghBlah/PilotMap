@@ -74,9 +74,15 @@ public enum GlobalSearchEngine {
         func walk(_ id: UUID) {
             guard !visited.contains(id), let node = map.nodes[id] else { return }
             visited.insert(id)
-            let crumb = map.breadcrumb(to: id)
+            var cachedCrumb: [String]?
+            func crumb() -> [String] {
+                if let c = cachedCrumb { return c }
+                let c = map.breadcrumb(to: id)
+                cachedCrumb = c
+                return c
+            }
 
-            if node.title.lowercased().contains(q) {
+            if node.title.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
                 hits.append(SearchHit(
                     id: "\(map.id)|\(id)|title",
                     mapID: map.id,
@@ -84,11 +90,11 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Title",
                     snippet: node.title
                 ))
-            } else if let notes = node.notesMarkdown, notes.lowercased().contains(q) {
+            } else if let notes = node.notesMarkdown, notes.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
                 hits.append(SearchHit(
                     id: "\(map.id)|\(id)|notes",
                     mapID: map.id,
@@ -96,7 +102,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Notes",
                     snippet: makeSnippet(from: notes, matching: q)
                 ))
@@ -108,7 +114,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Link",
                     snippet: "\(link.title) — \(link.urlString)"
                 ))
@@ -124,7 +130,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Email",
                     snippet: "\(email.subject)\(email.fromName.isEmpty ? "" : " — \(email.fromName)")"
                 ))
@@ -138,7 +144,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Mail Folder",
                     snippet: "\(folder.name) — \(folder.path)"
                 ))
@@ -154,7 +160,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Calendar",
                     snippet: "\(event.title)\(event.calendarName.isEmpty ? "" : " — \(event.calendarName)")"
                 ))
@@ -166,7 +172,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Tag",
                     snippet: tag
                 ))
@@ -182,7 +188,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Property",
                     snippet: "\(prop.name): \(display)"
                 ))
@@ -194,7 +200,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Assignee",
                     snippet: assignee
                 ))
@@ -206,7 +212,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Milestone",
                     snippet: node.title
                 ))
@@ -220,7 +226,7 @@ public enum GlobalSearchEngine {
                     packageURL: url,
                     topicID: id,
                     topicTitle: node.title,
-                    breadcrumb: crumb,
+                    breadcrumb: crumb(),
                     matchField: "Boundary",
                     snippet: label
                 ))
@@ -260,7 +266,7 @@ public enum GlobalSearchEngine {
 
     private static func makeSnippet(from text: String, matching lowerQuery: String) -> String {
         let flat = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let range = flat.lowercased().range(of: lowerQuery) else {
+        guard let range = flat.range(of: lowerQuery, options: [.caseInsensitive, .diacriticInsensitive]) else {
             return String(flat.prefix(90))
         }
         let start = flat.index(range.lowerBound, offsetBy: -28, limitedBy: flat.startIndex) ?? flat.startIndex

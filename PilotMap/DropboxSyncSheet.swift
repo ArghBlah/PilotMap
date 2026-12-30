@@ -33,6 +33,17 @@ struct DropboxSyncSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(PilotMapLog.exportDiagnostics(), forType: .string)
+                    actionMessage = "Copied diagnostic log to clipboard."
+                    actionIsError = false
+                } label: {
+                    Label("Copy Diagnostics", systemImage: "doc.on.clipboard")
+                }
+                .controlSize(.small)
+                .help("Copy recent diagnostic log entries for troubleshooting")
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
@@ -58,7 +69,7 @@ struct DropboxSyncSheet: View {
                 .padding(16)
             }
         }
-        .frame(width: 560, height: 610)
+        .frame(minWidth: 500, idealWidth: 580, minHeight: 520, idealHeight: 620)
         .onAppear {
             appKeyDraft = DropboxSyncAuth.shared.appKey
             refreshBackups()

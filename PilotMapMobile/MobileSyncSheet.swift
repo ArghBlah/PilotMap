@@ -13,6 +13,7 @@ struct MobileSyncSheet: View {
     @State private var message: String?
     @State private var isError = false
     @State private var backups: [MapPackageStore.MapSnapshotBackup] = []
+    @State private var confirmRestoreBackup: MapPackageStore.MapSnapshotBackup?
 
     var body: some View {
         NavigationStack {
@@ -156,8 +157,7 @@ struct MobileSyncSheet: View {
                                     }
                                     Spacer()
                                     Button("Restore") {
-                                        store.restoreBackup(backup)
-                                        refreshBackups()
+                                        confirmRestoreBackup = backup
                                     }
                                     .buttonStyle(.bordered)
                                     .controlSize(.small)
@@ -166,12 +166,37 @@ struct MobileSyncSheet: View {
                         }
                     }
                 }
+
+                Section("Troubleshooting") {
+                    Button {
+                        UIPasteboard.general.string = PilotMapLog.exportDiagnostics()
+                        message = "Copied diagnostic log to clipboard."
+                        isError = false
+                    } label: {
+                        Label("Copy Diagnostics", systemImage: "doc.on.clipboard")
+                    }
+                }
             }
             .navigationTitle("Sync & Backups")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .alert("Restore Snapshot Backup?", isPresented: Binding(
+                get: { confirmRestoreBackup != nil },
+                set: { if !$0 { confirmRestoreBackup = nil } }
+            )) {
+                Button("Cancel", role: .cancel) { confirmRestoreBackup = nil }
+                Button("Restore") {
+                    if let backup = confirmRestoreBackup {
+                        store.restoreBackup(backup)
+                        refreshBackups()
+                    }
+                    confirmRestoreBackup = nil
+                }
+            } message: {
+                Text("PilotMap will automatically save a safety backup of your current map before restoring this snapshot.")
             }
             .onAppear {
                 appKeyDraft = DropboxSyncAuth.shared.appKey

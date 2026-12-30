@@ -295,6 +295,7 @@ final class LibraryManager {
         do {
             var trashed: NSURL?
             try FileManager.default.trashItem(at: entry.url, resultingItemURL: &trashed)
+            DropboxSyncEngine.shared.markMapDeleted(mapID: entry.meta.id, in: libraryURL)
             refresh()
             if wasActive {
                 if let next = entries.first {

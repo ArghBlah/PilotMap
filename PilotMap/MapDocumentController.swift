@@ -134,6 +134,8 @@ final class MapDocumentController {
     var onError: ((String) -> Void)?
 
     private var saveTask: Task<Void, Never>?
+    private var documentTasks: [Task<Void, Never>] = []
+    @ObservationIgnored private nonisolated(unsafe) var bridgeObserverID: UUID?
     private var isDirty: Bool = false
     static let pasteboardType = NSPasteboard.PasteboardType("com.ErikSebellinRoss.pilotmap.subtrees")
 
@@ -143,9 +145,18 @@ final class MapDocumentController {
         self.selectedIDs = [map.rootID]
         self.primarySelectedID = map.rootID
         self.recomputeLayout()
-        PilotMailBridgeClient.shared.onBridgeDidChange = { [weak self] in
+        self.bridgeObserverID = PilotMailBridgeClient.shared.addBridgeChangeObserver { [weak self] in
             Task { @MainActor in
                 await self?.syncLinkedTodosWithPilotMail()
+            }
+        }
+    }
+
+    deinit {
+        if let bridgeObserverID {
+            let id = bridgeObserverID
+            Task { @MainActor in
+                PilotMailBridgeClient.shared.removeBridgeChangeObserver(id)
             }
         }
     }
@@ -191,17 +202,36 @@ final class MapDocumentController {
         )
     }
 
+    func recomputeLayoutOnly() {
+        let eval = propertyEvaluation
+        let rules = smartRulesResult
+        let plan = projectPlan
+        let hidden = filterResult.hiddenIDs
+        latestLayout = LayoutEngine.computeLayout(
+            for: map,
+            theme: activeTheme,
+            focusRootID: focusedBranchRootID,
+            hiddenNodeIDs: hidden,
+            measure: { node, depth in
+                TopicTextMeasurer.measure(node, depth: depth, evaluation: eval, smartRules: rules, projectPlan: plan)
+            }
+        )
+    }
+
     // MARK: - Loading
 
     func load(map newMap: MindMapData, from url: URL, selectTopicID: UUID? = nil) {
         flushSaveNow()
         saveTask?.cancel()
         saveTask = nil
+        for task in documentTasks { task.cancel() }
+        documentTasks.removeAll()
         for task in pendingPilotMailPushTasks.values { task.cancel() }
         pendingPilotMailPushTasks.removeAll()
         syncingPilotMailNodeIDs.removeAll()
         pendingPilotMailPushNodeIDs.removeAll()
         recentPilotMailPushDates.removeAll()
+        MapCanvasRenderer.clearImageCache()
         isDirty = false
         undoHistory.clear()
         map = newMap
@@ -232,17 +262,18 @@ final class MapDocumentController {
             layoutVersion &+= 1
             requestFitToWindow()
         }
-        Task { await syncLinkedTodosWithPilotMail() }
+        let syncTask = Task { await syncLinkedTodosWithPilotMail() }
+        documentTasks.append(syncTask)
     }
 
     // MARK: - Undo / Redo Core
 
-    private func performMutation(actionName: String, _ block: (inout MindMapData) -> Void) {
+    private func performMutation(actionName: String, coalesceKey: String? = nil, _ block: (inout MindMapData) -> Void) {
         let before = map
         var working = map
         block(&working)
         guard working != before else { return }
-        undoHistory.record(previousState: before, label: actionName)
+        undoHistory.record(previousState: before, label: actionName, coalesceKey: coalesceKey)
         map = working
         recomputeLayout()
         layoutVersion &+= 1
@@ -395,7 +426,7 @@ final class MapDocumentController {
             return
         }
         map = working
-        recomputeLayout()
+        recomputeLayoutOnly()
     }
 
     func commitItemResize(beforeMap: MindMapData, actionName: String = "Resize Item") {
@@ -450,7 +481,9 @@ final class MapDocumentController {
         selectedTopicItem = nil
         let visible = Set(map.visibleNodeIDs())
         selectedIDs = visible
-        if primarySelectedID == nil || !visible.contains(primarySelectedID!) {
+        if let primary = primarySelectedID, visible.contains(primary) {
+            // Keep existing primary selection.
+        } else {
             primarySelectedID = map.rootID
         }
     }
@@ -601,7 +634,7 @@ final class MapDocumentController {
     func previewMoveFloatingTopic(_ id: UUID, to origin: Point2D) {
         guard map.floatingRootIDs.contains(id) else { return }
         map.moveFloatingTopic(id, to: origin)
-        recomputeLayout()
+        recomputeLayoutOnly()
     }
 
     func commitMoveFloatingTopic(beforeMap: MindMapData) {
@@ -616,7 +649,7 @@ final class MapDocumentController {
     func previewMoveCallout(_ id: UUID, offset: Point2D) {
         guard map.nodes[id]?.isCallout == true else { return }
         map.moveCallout(id, offsetFromParent: offset)
-        recomputeLayout()
+        recomputeLayoutOnly()
     }
 
     func commitMoveCallout(beforeMap: MindMapData) {
@@ -671,23 +704,12 @@ final class MapDocumentController {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.image]
         if panel.runModal() == .OK, let url = panel.url {
-            guard let nsImage = NSImage(contentsOf: url),
-                  let rawData = try? Data(contentsOf: url) else {
+            guard let payload = loadImagePayload(from: url) else {
                 onError?("Could not read image “\(url.lastPathComponent)”.")
                 return
             }
-            let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()
-            let supportedExt = ["png", "jpg", "jpeg", "gif", "webp", "heic"].contains(ext) ? ext : "png"
-            let saveData: Data
-            if supportedExt == ext {
-                saveData = rawData
-            } else if let png = nsImage.pngData() {
-                saveData = png
-            } else {
-                saveData = rawData
-            }
             do {
-                let fileName = try MapPackageStore.saveAsset(data: saveData, fileExtension: supportedExt, in: packageURL)
+                let fileName = try MapPackageStore.saveAsset(data: payload.data, fileExtension: payload.ext, in: packageURL)
                 var bg = map.background ?? CanvasBackground(
                     colorHex: nil,
                     gridStyle: activeTheme.showGrid ? .dots : .none,
@@ -1063,11 +1085,11 @@ final class MapDocumentController {
         performMutation(actionName: "Add Sample Project Schedule") { m in
             m.projectResources = res
             if m.projectSettings.totalBudget == nil { m.projectSettings.totalBudget = 12000 }
-            let phase = m.addChild(to: m.rootID, title: "Launch Plan")!
-            let t1 = m.addChild(to: phase, title: "Discovery & Scope")!
-            let t2 = m.addChild(to: phase, title: "Design Mockups")!
-            let t3 = m.addChild(to: phase, title: "Build & QA")!
-            let m1 = m.addChild(to: phase, title: "Launch Day")!
+            guard let phase = m.addChild(to: m.rootID, title: "Launch Plan"),
+                  let t1 = m.addChild(to: phase, title: "Discovery & Scope"),
+                  let t2 = m.addChild(to: phase, title: "Design Mockups"),
+                  let t3 = m.addChild(to: phase, title: "Build & QA"),
+                  let m1 = m.addChild(to: phase, title: "Launch Day") else { return }
             m.setTask(TaskInfo(progress: 100, startDate: today, dueDate: ProjectPlanningEngine.addDays(2, to: today), durationDays: 3, effortHours: 16, assignees: ["Alex"], fixedCost: 200, budget: 2500, actualCost: 2100), on: [t1])
             m.setTask(TaskInfo(isDone: false, progress: 50, startDate: ProjectPlanningEngine.addDays(3, to: today), dueDate: ProjectPlanningEngine.addDays(6, to: today), durationDays: 4, effortHours: 24, assignees: ["Sam"], budget: 2800), on: [t2])
             m.setTask(TaskInfo(isDone: false, progress: 0, startDate: ProjectPlanningEngine.addDays(7, to: today), dueDate: ProjectPlanningEngine.addDays(11, to: today), durationDays: 5, effortHours: 36, assignees: ["Alex"], budget: 5000), on: [t3])
@@ -1200,7 +1222,8 @@ final class MapDocumentController {
     func updateSelectedStyle(actionName: String = "Change Style", _ transform: (inout TopicStyle) -> Void) {
         let targets = selectedIDs
         guard !targets.isEmpty else { return }
-        performMutation(actionName: actionName) { m in
+        let sortedIDs = targets.map(\.uuidString).sorted().joined(separator: ",")
+        performMutation(actionName: actionName, coalesceKey: "style|\(actionName)|\(sortedIDs)") { m in
             m.updateStyle(for: targets, transform)
         }
     }
@@ -1345,8 +1368,7 @@ final class MapDocumentController {
 
     func previewRelationshipGeometry(_ id: UUID, startAnchor: Point2D?, endAnchor: Point2D?, controlOffset: Point2D?) {
         map.updateRelationshipGeometry(id, startAnchor: startAnchor, endAnchor: endAnchor, controlOffset: controlOffset)
-        recomputeLayout()
-        layoutVersion &+= 1
+        recomputeLayoutOnly()
     }
 
     func commitRelationshipGeometry(beforeMap: MindMapData, label: String = "Adjust Relationship Arrow") {
@@ -1559,12 +1581,19 @@ final class MapDocumentController {
             onError?("Save the map before embedding images.")
             return
         }
-        guard let nsImage = NSImage(contentsOf: fileURL),
-              let rawData = try? Data(contentsOf: fileURL) else {
+        guard let payload = loadImagePayload(from: fileURL) else {
             onError?("Could not read image “\(fileURL.lastPathComponent)”.")
             return
         }
-        let ext = fileURL.pathExtension.isEmpty ? "png" : fileURL.pathExtension.lowercased()
+        embedImageData(payload.data, ext: payload.ext, image: payload.image, on: nodeID)
+    }
+
+    private func loadImagePayload(from url: URL) -> (data: Data, ext: String, image: NSImage)? {
+        guard let nsImage = NSImage(contentsOf: url),
+              let rawData = try? Data(contentsOf: url) else {
+            return nil
+        }
+        let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()
         let supportedExt = ["png", "jpg", "jpeg", "gif", "webp", "heic"].contains(ext) ? ext : "png"
         let saveData: Data
         if supportedExt == ext {
@@ -1574,7 +1603,7 @@ final class MapDocumentController {
         } else {
             saveData = rawData
         }
-        embedImageData(saveData, ext: supportedExt, image: nsImage, on: nodeID)
+        return (saveData, supportedExt, nsImage)
     }
 
     func attachImage(nsImage: NSImage, to nodeID: UUID) {
@@ -1611,7 +1640,7 @@ final class MapDocumentController {
     // MARK: - Notes, Tasks & Links
 
     func updateNotes(for nodeID: UUID, markdown: String?) {
-        performMutation(actionName: "Edit Notes") { m in
+        performMutation(actionName: "Edit Notes", coalesceKey: "notes|\(nodeID.uuidString)") { m in
             m.setNotes(markdown, on: nodeID)
         }
     }
@@ -1632,7 +1661,8 @@ final class MapDocumentController {
                 }
             }
         }
-        performMutation(actionName: actionName) { m in
+        let key = actionName == "Toggle Completed" ? nil : "task|\(actionName)|\(targets.map(\.uuidString).sorted().joined(separator: ","))"
+        performMutation(actionName: actionName, coalesceKey: key) { m in
             m.setTask(task, on: targets)
         }
         if !removedBackLinks.isEmpty {
@@ -1707,13 +1737,36 @@ final class MapDocumentController {
     }
 
     func embedEmailAsNewChild(_ summary: PilotMailEmailSummaryDTO, parentID: UUID) async {
-        var newID: UUID?
-        let title = summary.subject.isEmpty ? "(No Subject)" : summary.subject
-        performMutation(actionName: "Add Email Subtopic") { m in
-            newID = m.addChild(to: parentID, title: title)
-        }
-        if let newID {
-            await embedEmailFromPilotMail(summary, to: newID)
+        let expectedMapID = map.id
+        do {
+            let snapshot = try await PilotMailBridgeClient.shared.fetchEmailSnapshot(key: summary.key, messageID: summary.messageIDHeader)
+            guard map.id == expectedMapID, map.nodes[parentID] != nil else { return }
+            var relPath: String? = nil
+            if let pkg = packageURL {
+                relPath = try MapPackageStore.saveEmailSnapshot(snapshot, in: pkg)
+            }
+            let title = summary.subject.isEmpty ? "(No Subject)" : summary.subject
+            let ref = EmbeddedEmailRef(
+                conversationKey: snapshot.conversationKey,
+                account: snapshot.account,
+                subject: summary.subject.isEmpty ? snapshot.subject : summary.subject,
+                fromName: summary.fromName,
+                fromAddress: summary.fromAddress,
+                date: summary.date,
+                snippet: summary.snippet,
+                snapshotRelativePath: relPath,
+                messageIDHeader: snapshot.messages.last?.messageIDHeader ?? summary.messageIDHeader,
+                folderHint: summary.folderHint,
+                messageCount: max(summary.messageCount, snapshot.messages.count),
+                hasAttachments: snapshot.messages.contains { !$0.attachmentNames.isEmpty }
+            )
+            performMutation(actionName: "Add Email Subtopic") { m in
+                if let newID = m.addChild(to: parentID, title: title) {
+                    m.addEmail(ref, to: newID)
+                }
+            }
+        } catch {
+            onError?("Could not embed email snapshot: \(error.localizedDescription)")
         }
     }
 
@@ -1951,7 +2004,7 @@ final class MapDocumentController {
         let trimmedHeadline = task.pilotMailTodoTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let initialTitle = trimmedHeadline.isEmpty ? node.title : trimmedHeadline
         let initialNotes = task.notes ?? node.notesMarkdown ?? ""
-        let initialPriority = (task.priority == 1) ? 2 : (task.priority == 3 ? 0 : 1)
+        let initialPriority = Self.pilotMailPriority(from: task.priority)
         let initialDue = task.dueDate
         let initialDone = task.isDone
 
@@ -1964,10 +2017,13 @@ final class MapDocumentController {
                 done: initialDone
             )
             guard map.id == expectedMapID, var currentNode = map.nodes[nodeID], var currentTask = currentNode.task else { return }
+            let effectiveCurrentTitle = currentTask.pilotMailTodoTitle.flatMap {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+            } ?? currentNode.title
             let localChangedInFlight =
-                (currentTask.pilotMailTodoTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? currentTask.pilotMailTodoTitle! : currentNode.title) != initialTitle ||
+                effectiveCurrentTitle != initialTitle ||
                 (currentTask.notes ?? currentNode.notesMarkdown ?? "") != initialNotes ||
-                ((currentTask.priority == 1) ? 2 : (currentTask.priority == 3 ? 0 : 1)) != initialPriority ||
+                Self.pilotMailPriority(from: currentTask.priority) != initialPriority ||
                 currentTask.dueDate != initialDue ||
                 currentTask.isDone != initialDone
 
@@ -2005,10 +2061,26 @@ final class MapDocumentController {
         }
     }
 
+    private static func pilotMailPriority(from mapPriority: Int?) -> Int {
+        switch mapPriority {
+        case 1: return 2
+        case 3: return 0
+        default: return 1
+        }
+    }
+
+    private static func mapPriority(from pilotMailPriority: Int) -> Int {
+        switch pilotMailPriority {
+        case 2: return 1
+        case 0: return 3
+        default: return 2
+        }
+    }
+
     func pushTaskToPilotMail(nodeID: UUID) async {
         guard let node = map.nodes[nodeID], let task = node.task, let todoID = task.pilotMailTodoID else { return }
         recentPilotMailPushDates[nodeID] = Date()
-        let priorityNum = (task.priority == 1) ? 2 : (task.priority == 3 ? 0 : 1)
+        let priorityNum = Self.pilotMailPriority(from: task.priority)
         _ = try? await PilotMailBridgeClient.shared.upsertTodo(
             id: todoID,
             title: (task.pilotMailTodoTitle?.isEmpty == false ? task.pilotMailTodoTitle : nil) ?? node.title,
@@ -2021,6 +2093,7 @@ final class MapDocumentController {
     }
 
     func syncLinkedTodosWithPilotMail() async {
+        let expectedMapID = map.id
         let pendingNodeIDs = map.nodes.compactMap { id, node -> UUID? in
             guard let task = node.task,
                   task.syncWithPilotMail == true,
@@ -2030,18 +2103,21 @@ final class MapDocumentController {
         }
         if !pendingNodeIDs.isEmpty {
             let connected = await PilotMailBridgeClient.shared.checkStatus()
-            guard connected else { return }
+            guard connected, map.id == expectedMapID else { return }
             for nodeID in pendingNodeIDs {
+                guard map.id == expectedMapID else { return }
                 await syncOrCreatePilotMailTodo(for: nodeID, reportErrors: false)
             }
         }
 
+        guard map.id == expectedMapID else { return }
         let linkedNodeIDs = map.nodes.compactMap { id, node -> (UUID, String)? in
             guard let tid = node.task?.pilotMailTodoID, !tid.isEmpty else { return nil }
             return (id, tid)
         }
         guard !linkedNodeIDs.isEmpty else { return }
         guard let remoteTodos = try? await PilotMailBridgeClient.shared.fetchTodos() else { return }
+        guard map.id == expectedMapID else { return }
         let byID = Dictionary(uniqueKeysWithValues: remoteTodos.map { ($0.id, $0) })
 
         var updatedMap = map
@@ -2054,7 +2130,7 @@ final class MapDocumentController {
                 continue
             }
             guard let remote = byID[todoID], var node = updatedMap.nodes[nodeID], var task = node.task else { continue }
-            let mappedPriority = (remote.priority == 2) ? 1 : (remote.priority == 0 ? 3 : 2)
+            let mappedPriority = Self.mapPriority(from: remote.priority)
             let remoteNotes: String? = remote.notes.isEmpty ? nil : remote.notes
             if task.isDone != remote.done || task.dueDate != remote.dueDate || task.priority != mappedPriority || task.pilotMailTodoTitle != remote.title || task.notes != remoteNotes {
                 task.isDone = remote.done
@@ -2164,8 +2240,13 @@ final class MapDocumentController {
             }
             return
         }
-        if let url = URL(string: link.urlString) {
+        if let url = URL(string: link.urlString),
+           let scheme = url.scheme?.lowercased(),
+           ["http", "https", "mailto", "pilotmap"].contains(scheme) {
             NSWorkspace.shared.open(url)
+        } else {
+            PilotMapLog.security.warning("Blocked unsafe link scheme in topic link")
+            onError?("Cannot open this link because its type is not supported for security reasons.")
         }
     }
 

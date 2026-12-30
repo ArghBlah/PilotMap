@@ -83,36 +83,42 @@ struct MobileTopicDetailSheet: View {
                 if let node, !node.emails.isEmpty {
                     Section("Embedded Emails") {
                         ForEach(node.emails) { email in
-                            Button {
-                                activeEmail = MobilePendingEmail(emailRef: email, packageURL: packageURL)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "envelope.fill")
-                                        .foregroundStyle(.indigo)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(email.subject)
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Text(email.fromName.isEmpty ? email.fromAddress : email.fromName)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if let deepURL = PilotPhoneDeepLink.emailURL(
-                                        account: email.account,
-                                        conversationKey: email.conversationKey,
-                                        subject: email.subject,
-                                        messageIDHeader: email.messageIDHeader
-                                    ) {
-                                        Button {
-                                            openURL(deepURL)
-                                        } label: {
-                                            Image(systemName: "arrow.up.forward.app")
-                                                .foregroundStyle(.blue)
+                            HStack(spacing: 10) {
+                                Button {
+                                    activeEmail = MobilePendingEmail(emailRef: email, packageURL: packageURL)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "envelope.fill")
+                                            .foregroundStyle(.indigo)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(email.subject)
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text(email.fromName.isEmpty ? email.fromAddress : email.fromName)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
                                         }
-                                        .buttonStyle(.plain)
+                                        Spacer()
                                     }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if let deepURL = PilotPhoneDeepLink.emailURL(
+                                    account: email.account,
+                                    conversationKey: email.conversationKey,
+                                    subject: email.subject,
+                                    messageIDHeader: email.messageIDHeader
+                                ) {
+                                    Button {
+                                        openURL(deepURL)
+                                    } label: {
+                                        Image(systemName: "arrow.up.forward.app")
+                                            .foregroundStyle(.blue)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("Open in PilotMail")
                                 }
                             }
                         }
@@ -182,7 +188,13 @@ struct MobileTopicDetailSheet: View {
                     }
                 }
             }
-            .onAppear(perform: loadInitial)
+            .onAppear {
+                store.isEditingTopic = true
+                loadInitial()
+            }
+            .onDisappear {
+                store.finishEditingTopic()
+            }
             .sheet(item: $activeEmail) { item in
                 MobileEmailReaderSheet(emailRef: item.emailRef, packageURL: item.packageURL)
             }

@@ -1,14 +1,98 @@
 import SwiftUI
-import AppKit
 import PilotMapCore
+
+private enum ActiveContentSheet: Identifiable {
+    case rename
+    case themeEditor
+    case templatePicker
+    case smartRules
+    case projectResources
+    case sanitizedExport
+    case emailCapture(IncomingEmailCapturePayload)
+    case quickCapture
+    case sync
+    case globalSearch
+    case fileDrop(PendingFileDrop)
+    case workbench(ActiveDocumentWorkbench)
+    case pilotMailPicker
+    case emailReader(ActiveEmailReader)
+    case mailFolderBrowser(ActiveMailFolderBrowser)
+    case todoEditor(ActiveTodoEditor)
+
+    var id: String {
+        switch self {
+        case .rename: return "rename"
+        case .themeEditor: return "themeEditor"
+        case .templatePicker: return "templatePicker"
+        case .smartRules: return "smartRules"
+        case .projectResources: return "projectResources"
+        case .sanitizedExport: return "sanitizedExport"
+        case .emailCapture(let p): return "emailCapture-\(p.id)"
+        case .quickCapture: return "quickCapture"
+        case .sync: return "sync"
+        case .globalSearch: return "globalSearch"
+        case .fileDrop(let d): return "fileDrop-\(d.id)"
+        case .workbench(let w): return "workbench-\(w.id)"
+        case .pilotMailPicker: return "pilotMailPicker"
+        case .emailReader(let r): return "emailReader-\(r.id)"
+        case .mailFolderBrowser(let b): return "mailFolderBrowser-\(b.id)"
+        case .todoEditor(let e): return "todoEditor-\(e.id)"
+        }
+    }
+}
 
 struct ContentView: View {
     @Bindable var library: LibraryManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var renamingEntry: LibraryMapEntry?
     @State private var renameDraft: String = ""
     @State private var showRenameSheet: Bool = false
+    @FocusState private var renameFocused: Bool
 
     private var doc: MapDocumentController { library.document }
+
+    private var activeSheetBinding: Binding<ActiveContentSheet?> {
+        Binding(
+            get: {
+                if showRenameSheet { return .rename }
+                if let p = library.pendingEmailCapture { return .emailCapture(p) }
+                if library.showQuickCaptureSheet { return .quickCapture }
+                if library.showSyncSheet { return .sync }
+                if let drop = doc.pendingFileDrop { return .fileDrop(drop) }
+                if let wb = doc.activeWorkbench { return .workbench(wb) }
+                if let reader = doc.activeEmailReader { return .emailReader(reader) }
+                if let browser = doc.activeMailFolderBrowser { return .mailFolderBrowser(browser) }
+                if let editor = doc.activeTodoEditor { return .todoEditor(editor) }
+                if doc.showPilotMailPicker { return .pilotMailPicker }
+                if doc.showGlobalSearch { return .globalSearch }
+                if doc.showSanitizedExportSheet { return .sanitizedExport }
+                if doc.showProjectResourcesSheet { return .projectResources }
+                if doc.showSmartRulesSheet { return .smartRules }
+                if doc.showTemplatePicker { return .templatePicker }
+                if doc.showThemeEditor { return .themeEditor }
+                return nil
+            },
+            set: { next in
+                guard next == nil else { return }
+                showRenameSheet = false
+                library.pendingEmailCapture = nil
+                library.showQuickCaptureSheet = false
+                library.showSyncSheet = false
+                doc.pendingFileDrop = nil
+                doc.activeWorkbench = nil
+                doc.activeEmailReader = nil
+                doc.activeMailFolderBrowser = nil
+                doc.activeTodoEditor = nil
+                doc.showPilotMailPicker = false
+                doc.showGlobalSearch = false
+                doc.showSanitizedExportSheet = false
+                doc.showProjectResourcesSheet = false
+                doc.showSmartRulesSheet = false
+                doc.showTemplatePicker = false
+                doc.showThemeEditor = false
+            }
+        )
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -188,12 +272,17 @@ struct ContentView: View {
                 .help("Toggle Mini-Map Navigator")
 
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    if reduceMotion {
                         doc.showInspector.toggle()
+                    } else {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            doc.showInspector.toggle()
+                        }
                     }
                 } label: {
                     Label("Inspector", systemImage: "sidebar.right")
                 }
+                .accessibilityLabel(doc.showInspector ? "Hide Inspector" : "Show Inspector")
                 .help("Toggle Inspector Panel (⌥⌘I)")
 
                 Button {
@@ -214,53 +303,55 @@ struct ContentView: View {
             }
         }
         .navigationTitle(doc.map.title)
-        .sheet(isPresented: $showRenameSheet) { renameSheet }
-        .sheet(isPresented: Bindable(doc).showThemeEditor) { ThemeEditorSheet(controller: doc) }
-        .sheet(isPresented: Bindable(doc).showTemplatePicker) { TemplatePickerSheet(library: library) }
-        .sheet(isPresented: Bindable(doc).showSmartRulesSheet) { SmartRulesSheet(controller: doc) }
-        .sheet(isPresented: Bindable(doc).showProjectResourcesSheet) { ProjectResourcesBudgetSheet(controller: doc) }
-        .sheet(isPresented: Bindable(doc).showSanitizedExportSheet) { SanitizedExportSheet(controller: doc) }
-        .sheet(item: Bindable(library).pendingEmailCapture) { payload in
-            IncomingEmailCaptureSheet(library: library, payload: payload)
-        }
-        .sheet(isPresented: Bindable(library).showQuickCaptureSheet) {
-            QuickCapturePopoverView(library: library, isSheet: true)
-        }
-        .sheet(isPresented: Bindable(library).showSyncSheet) {
-            DropboxSyncSheet(library: library)
-        }
-        .sheet(isPresented: Bindable(doc).showGlobalSearch) { GlobalSearchSheet(controller: doc, library: library) }
-        .sheet(item: Bindable(doc).pendingFileDrop) { drop in
-            AttachFilePromptSheet(
-                drop: drop,
-                onChoose: { mode in
-                    doc.attachFiles(drop.urls, mode: mode, to: drop.targetNodeID)
-                },
-                onEmbedAsThumbnail: {
-                    if let first = drop.urls.first {
-                        doc.attachImage(from: first, to: drop.targetNodeID)
+        .sheet(item: activeSheetBinding) { sheet in
+            switch sheet {
+            case .rename:
+                renameSheet
+            case .themeEditor:
+                ThemeEditorSheet(controller: doc)
+            case .templatePicker:
+                TemplatePickerSheet(library: library)
+            case .smartRules:
+                SmartRulesSheet(controller: doc)
+            case .projectResources:
+                ProjectResourcesBudgetSheet(controller: doc)
+            case .sanitizedExport:
+                SanitizedExportSheet(controller: doc)
+            case .emailCapture(let payload):
+                IncomingEmailCaptureSheet(library: library, payload: payload)
+            case .quickCapture:
+                QuickCapturePopoverView(library: library, isSheet: true)
+            case .sync:
+                DropboxSyncSheet(library: library)
+            case .globalSearch:
+                GlobalSearchSheet(controller: doc, library: library)
+            case .fileDrop(let drop):
+                AttachFilePromptSheet(
+                    drop: drop,
+                    onChoose: { mode in
+                        doc.attachFiles(drop.urls, mode: mode, to: drop.targetNodeID)
+                    },
+                    onEmbedAsThumbnail: {
+                        if let first = drop.urls.first {
+                            doc.attachImage(from: first, to: drop.targetNodeID)
+                        }
                     }
+                )
+            case .workbench(let wb):
+                DocumentWorkbenchSheet(workbench: wb, packageURL: doc.packageURL)
+            case .pilotMailPicker:
+                PilotMailPickerSheet(controller: doc, initialTab: doc.pilotMailPickerInitialTab)
+            case .emailReader(let reader):
+                EmailReaderSheet(reader: reader, packageURL: doc.packageURL) {
+                    doc.openEmailInPilotMail(reader.emailRef)
                 }
-            )
-        }
-        .sheet(item: Bindable(doc).activeWorkbench) { wb in
-            DocumentWorkbenchSheet(workbench: wb, packageURL: doc.packageURL)
-        }
-        .sheet(isPresented: Bindable(doc).showPilotMailPicker) {
-            PilotMailPickerSheet(controller: doc, initialTab: doc.pilotMailPickerInitialTab)
-        }
-        .sheet(item: Bindable(doc).activeEmailReader) { reader in
-            EmailReaderSheet(reader: reader, packageURL: doc.packageURL) {
-                doc.openEmailInPilotMail(reader.emailRef)
+            case .mailFolderBrowser(let browser):
+                MailFolderBrowserSheet(controller: doc, browser: browser)
+            case .todoEditor(let editor):
+                TodoEditorSheet(controller: doc, nodeID: editor.nodeID)
             }
         }
-        .sheet(item: Bindable(doc).activeMailFolderBrowser) { browser in
-            MailFolderBrowserSheet(controller: doc, browser: browser)
-        }
-        .sheet(item: Bindable(doc).activeTodoEditor) { editor in
-            TodoEditorSheet(controller: doc, nodeID: editor.nodeID)
-        }
-        .alert("PilotMap", isPresented: Binding(
+        .alert("Something Went Wrong", isPresented: Binding(
             get: { library.lastError != nil },
             set: { if !$0 { library.lastError = nil } }
         )) {
@@ -355,52 +446,66 @@ struct ContentView: View {
 
     private var mapsSidebarContent: some View {
         VStack(spacing: 0) {
-            List(selection: Binding(
-                get: { library.activeURL },
-                set: { url in
-                    if let url, url.standardizedFileURL != library.activeURL?.standardizedFileURL {
-                        library.openMap(at: url)
+            if library.entries.isEmpty {
+                ContentUnavailableView {
+                    Label("No Mind Maps", systemImage: "point.3.connected.trianglepath.dotted")
+                } description: {
+                    Text("Create your first map to get started.")
+                } actions: {
+                    Button("New Map") {
+                        library.createNewMap()
                     }
+                    .buttonStyle(.borderedProminent)
                 }
-            )) {
-                Section("Mind Maps") {
-                    ForEach(library.entries) { entry in
-                        HStack(spacing: 8) {
-                            Image(systemName: entry.meta.layout.symbolName)
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color.accentColor)
-                                .frame(width: 20)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.meta.title)
-                                    .font(.system(size: 13, weight: .medium))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(selection: Binding(
+                    get: { library.activeURL },
+                    set: { url in
+                        if let url, url.standardizedFileURL != library.activeURL?.standardizedFileURL {
+                            library.openMap(at: url)
+                        }
+                    }
+                )) {
+                    Section("Mind Maps") {
+                        ForEach(library.entries) { entry in
+                            HStack(spacing: 8) {
+                                Image(systemName: entry.meta.layout.symbolName)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Color.accentColor)
+                                    .frame(width: 20)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.meta.title)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .lineLimit(1)
+                                    HStack(spacing: 6) {
+                                        Text("\(entry.meta.nodeCount) \(entry.meta.nodeCount == 1 ? "topic" : "topics")")
+                                        Text("·")
+                                        Text(entry.meta.modifiedAt, style: .relative)
+                                    }
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                HStack(spacing: 6) {
-                                    Text("\(entry.meta.nodeCount) topics")
-                                    Text("·")
-                                    Text(entry.meta.modifiedAt, style: .relative)
                                 }
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
                             }
-                        }
-                        .padding(.vertical, 2)
-                        .tag(entry.url)
-                        .contextMenu {
-                            Button("Rename…") {
-                                renamingEntry = entry
-                                renameDraft = entry.meta.title
-                                showRenameSheet = true
+                            .padding(.vertical, 2)
+                            .tag(entry.url)
+                            .contextMenu {
+                                Button("Rename…") {
+                                    renamingEntry = entry
+                                    renameDraft = entry.meta.title
+                                    showRenameSheet = true
+                                }
+                                Button("Duplicate") { library.duplicateMap(entry) }
+                                Button("Reveal in Finder") { library.revealInFinder(entry) }
+                                Divider()
+                                Button("Move to Trash", role: .destructive) { library.deleteMap(entry) }
                             }
-                            Button("Duplicate") { library.duplicateMap(entry) }
-                            Button("Reveal in Finder") { library.revealInFinder(entry) }
-                            Divider()
-                            Button("Move to Trash", role: .destructive) { library.deleteMap(entry) }
                         }
                     }
                 }
+                .listStyle(.sidebar)
             }
-            .listStyle(.sidebar)
 
             Divider()
 
@@ -490,18 +595,35 @@ struct ContentView: View {
 
     private var statusBar: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(saveDotColor)
-                    .frame(width: 7, height: 7)
-                Text(doc.saveStatus.label)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+            if case .error = doc.saveStatus {
+                Button {
+                    doc.forceSave()
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(saveDotColor)
+                            .frame(width: 7, height: 7)
+                        Text("\(doc.saveStatus.label) — Retry")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.red)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Click to retry saving this map")
+            } else {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(saveDotColor)
+                        .frame(width: 7, height: 7)
+                    Text(doc.saveStatus.label)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Divider().frame(height: 12)
 
-            Text("\(doc.map.nodes.count) topics")
+            Text("\(doc.map.nodes.count) \(doc.map.nodes.count == 1 ? "topic" : "topics")")
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(.secondary)
 
@@ -521,12 +643,13 @@ struct ContentView: View {
 
             Spacer()
 
-            if doc.viewMode != .outline {
+            if doc.viewMode == .map || doc.viewMode == .split {
                 HStack(spacing: 4) {
                     Button { doc.zoomOut() } label: {
                         Image(systemName: "minus").font(.system(size: 11))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Zoom Out")
                     .help("Zoom Out (⌘-)")
 
                     Button { doc.resetZoom() } label: {
@@ -535,12 +658,14 @@ struct ContentView: View {
                             .frame(minWidth: 38)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Reset Zoom to 100 percent")
                     .help("Reset Zoom to 100% (⌘0)")
 
                     Button { doc.zoomIn() } label: {
                         Image(systemName: "plus").font(.system(size: 11))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Zoom In")
                     .help("Zoom In (⌘+)")
                 }
             }
@@ -558,11 +683,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.2"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "15"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "16"
     }
 
     private var saveDotColor: Color {
@@ -579,6 +704,7 @@ struct ContentView: View {
             TextField("Map title", text: $renameDraft)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 300)
+                .focused($renameFocused)
                 .onSubmit { commitRename() }
             HStack {
                 Spacer()
@@ -590,6 +716,7 @@ struct ContentView: View {
             }
         }
         .padding(20)
+        .onAppear { renameFocused = true }
     }
 
     private func commitRename() {

@@ -59,25 +59,34 @@ public enum MapTemplateLibrary {
             accentHex: "#149EA3"
         ) {
             var m = MindMapData.blank(title: "Project Name", layout: .radial)
-            let goals = m.addChild(to: m.rootID, title: "Goals & Success", preferredSide: .right)!
-            let g1 = m.addChild(to: goals, title: "Define clear outcome")!
-            m.addTag("#scope", to: [g1])
-            m.addChild(to: goals, title: "Key metrics & targets")
+            if let goals = m.addChild(to: m.rootID, title: "Goals & Success", preferredSide: .right) {
+                if let g1 = m.addChild(to: goals, title: "Define clear outcome") {
+                    m.addTag("#scope", to: [g1])
+                }
+                m.addChild(to: goals, title: "Key metrics & targets")
+            }
 
-            let tasks = m.addChild(to: m.rootID, title: "Deliverables", preferredSide: .right)!
-            let t1 = m.addChild(to: tasks, title: "Phase 1 Draft")!
-            m.setTask(TaskInfo(isDone: false, priority: 1, progress: 0), on: [t1])
-            let t2 = m.addChild(to: tasks, title: "Final Review")!
-            m.setTask(TaskInfo(isDone: false, priority: 2, progress: 0), on: [t2])
+            if let tasks = m.addChild(to: m.rootID, title: "Deliverables", preferredSide: .right) {
+                let t1 = m.addChild(to: tasks, title: "Phase 1 Draft")
+                let t2 = m.addChild(to: tasks, title: "Final Review")
+                if let t1 { m.setTask(TaskInfo(isDone: false, priority: 1, progress: 0), on: [t1]) }
+                if let t2 { m.setTask(TaskInfo(isDone: false, priority: 2, progress: 0), on: [t2]) }
+                let summaryTargets = [t1, t2].compactMap { $0 }
+                if summaryTargets.count == 2 {
+                    m.addSummary(for: summaryTargets, title: "Key Milestones")
+                }
+            }
 
-            let risks = m.addChild(to: m.rootID, title: "Risks & Blockers", preferredSide: .left)!
-            m.toggleIcon("warning", on: [risks])
-            m.addChild(to: risks, title: "Schedule slip")
-            m.addChild(to: risks, title: "External dependency")
+            if let risks = m.addChild(to: m.rootID, title: "Risks & Blockers", preferredSide: .left) {
+                m.toggleIcon("warning", on: [risks])
+                m.addChild(to: risks, title: "Schedule slip")
+                m.addChild(to: risks, title: "External dependency")
+            }
 
-            let people = m.addChild(to: m.rootID, title: "Stakeholders", preferredSide: .left)!
-            let p1 = m.addChild(to: people, title: "Project owner")!
-            m.addTag("@owner", to: [p1])
+            if let people = m.addChild(to: m.rootID, title: "Stakeholders", preferredSide: .left),
+               let p1 = m.addChild(to: people, title: "Project owner") {
+                m.addTag("@owner", to: [p1])
+            }
             return m
         },
 
@@ -91,14 +100,17 @@ public enum MapTemplateLibrary {
             accentHex: "#2563EB"
         ) {
             var m = MindMapData.blank(title: "Meeting Title", layout: .logicRight)
-            let ctx = m.addChild(to: m.rootID, title: "Check-In & Updates")!
-            m.addChild(to: ctx, title: "Wins since last meeting")
-            let agenda = m.addChild(to: m.rootID, title: "Agenda Topics")!
-            m.addChild(to: agenda, title: "Topic 1")
-            m.addChild(to: agenda, title: "Topic 2")
-            let actions = m.addChild(to: m.rootID, title: "Action Items")!
-            let a1 = m.addChild(to: actions, title: "Send recap email")!
-            m.setTask(TaskInfo(isDone: false, priority: 2, progress: 0), on: [a1])
+            if let ctx = m.addChild(to: m.rootID, title: "Check-In & Updates") {
+                m.addChild(to: ctx, title: "Wins since last meeting")
+            }
+            if let agenda = m.addChild(to: m.rootID, title: "Agenda Topics") {
+                m.addChild(to: agenda, title: "Topic 1")
+                m.addChild(to: agenda, title: "Topic 2")
+            }
+            if let actions = m.addChild(to: m.rootID, title: "Action Items"),
+               let a1 = m.addChild(to: actions, title: "Send recap email") {
+                m.setTask(TaskInfo(isDone: false, priority: 2, progress: 0), on: [a1])
+            }
             return m
         },
 
@@ -112,15 +124,19 @@ public enum MapTemplateLibrary {
             accentHex: "#7C3AED"
         ) {
             var m = MindMapData.blank(title: "Launch Plan", layout: .timelineHorizontal)
-            let q1 = m.addChild(to: m.rootID, title: "Week 1–2: Prep")!
-            m.addChild(to: q1, title: "Confirm requirements")
-            let q2 = m.addChild(to: m.rootID, title: "Week 3–4: Build")!
-            m.addChild(to: q2, title: "Prototype & test")
-            let q3 = m.addChild(to: m.rootID, title: "Week 5: Beta")!
-            m.addChild(to: q3, title: "Gather feedback")
-            let q4 = m.addChild(to: m.rootID, title: "Week 6: Launch")!
-            m.toggleIcon("star", on: [q4])
-            m.addChild(to: q4, title: "Announce release")
+            if let q1 = m.addChild(to: m.rootID, title: "Week 1–2: Prep") {
+                m.addChild(to: q1, title: "Confirm requirements")
+            }
+            if let q2 = m.addChild(to: m.rootID, title: "Week 3–4: Build") {
+                m.addChild(to: q2, title: "Prototype & test")
+            }
+            if let q3 = m.addChild(to: m.rootID, title: "Week 5: Beta") {
+                m.addChild(to: q3, title: "Gather feedback")
+            }
+            if let q4 = m.addChild(to: m.rootID, title: "Week 6: Launch") {
+                m.toggleIcon("star", on: [q4])
+                m.addChild(to: q4, title: "Announce release")
+            }
             return m
         },
 
@@ -134,12 +150,15 @@ public enum MapTemplateLibrary {
             accentHex: "#0891B2"
         ) {
             var m = MindMapData.blank(title: "Start Process", layout: .flowchart)
-            let check = m.addChild(to: m.rootID, title: "Meets Criteria?")!
-            m.updateStyle(for: [check]) { $0.shape = .diamond }
-            let yes = m.addChild(to: check, title: "Approve & Proceed")!
-            let no = m.addChild(to: check, title: "Request Revisions")!
-            m.addChild(to: yes, title: "Archive Record")
-            m.addChild(to: no, title: "Resubmit")
+            if let check = m.addChild(to: m.rootID, title: "Meets Criteria?") {
+                m.updateStyle(for: [check]) { $0.shape = .diamond }
+                if let yes = m.addChild(to: check, title: "Approve & Proceed") {
+                    m.addChild(to: yes, title: "Archive Record")
+                }
+                if let no = m.addChild(to: check, title: "Request Revisions") {
+                    m.addChild(to: no, title: "Resubmit")
+                }
+            }
             return m
         },
 
@@ -153,14 +172,17 @@ public enum MapTemplateLibrary {
             accentHex: "#D97706"
         ) {
             var m = MindMapData.blank(title: "Workflow Overview", layout: .swimlane)
-            let sales = m.addChild(to: m.rootID, title: "Sales")!
-            m.addChild(to: sales, title: "Qualify Lead")
-            m.addChild(to: sales, title: "Send Quote")
-            let ops = m.addChild(to: m.rootID, title: "Operations")!
-            m.addChild(to: ops, title: "Provision Order")
-            m.addChild(to: ops, title: "Deliver")
-            let support = m.addChild(to: m.rootID, title: "Support")!
-            m.addChild(to: support, title: "Onboarding Call")
+            if let sales = m.addChild(to: m.rootID, title: "Sales") {
+                m.addChild(to: sales, title: "Qualify Lead")
+                m.addChild(to: sales, title: "Send Quote")
+            }
+            if let ops = m.addChild(to: m.rootID, title: "Operations") {
+                m.addChild(to: ops, title: "Provision Order")
+                m.addChild(to: ops, title: "Deliver")
+            }
+            if let support = m.addChild(to: m.rootID, title: "Support") {
+                m.addChild(to: support, title: "Onboarding Call")
+            }
             return m
         },
 
@@ -175,8 +197,9 @@ public enum MapTemplateLibrary {
         ) {
             var m = MindMapData.blank(title: "Problem / Effect", layout: .fishbone)
             for (cat, sub) in [("People", "Training"), ("Process", "Handoff step"), ("Tools", "Software bug"), ("Environment", "Timing")] {
-                let c = m.addChild(to: m.rootID, title: cat)!
-                m.addChild(to: c, title: sub)
+                if let c = m.addChild(to: m.rootID, title: cat) {
+                    m.addChild(to: c, title: sub)
+                }
             }
             return m
         },
@@ -191,12 +214,15 @@ public enum MapTemplateLibrary {
             accentHex: "#9333EA"
         ) {
             var m = MindMapData.blank(title: "Idea Comparison", layout: .venn)
-            let a = m.addChild(to: m.rootID, title: "Option A")!
-            m.addChild(to: a, title: "Fast to ship")
-            let b = m.addChild(to: m.rootID, title: "Option B")!
-            m.addChild(to: b, title: "Lower cost")
-            let c = m.addChild(to: m.rootID, title: "Option C")!
-            m.addChild(to: c, title: "Long-term scale")
+            if let a = m.addChild(to: m.rootID, title: "Option A") {
+                m.addChild(to: a, title: "Fast to ship")
+            }
+            if let b = m.addChild(to: m.rootID, title: "Option B") {
+                m.addChild(to: b, title: "Lower cost")
+            }
+            if let c = m.addChild(to: m.rootID, title: "Option C") {
+                m.addChild(to: c, title: "Long-term scale")
+            }
             return m
         }
     ]

@@ -31,6 +31,7 @@ struct PilotMailPickerSheet: View {
     @State private var calendarSearch: String = ""
     @State private var newTodoTitle: String = ""
     @State private var busyID: String?
+    @State private var isCreatingTodo: Bool = false
 
     private var targetNodeID: UUID { controller.primarySelectedID ?? controller.map.rootID }
     private var targetNodeTitle: String { controller.map.nodes[targetNodeID]?.title ?? "Topic" }
@@ -79,12 +80,18 @@ struct PilotMailPickerSheet: View {
                 }
             }
         }
-        .frame(width: 640, height: 520)
-        .task {
-            await connectAndLoad()
+        .frame(minWidth: 560, idealWidth: 660, minHeight: 440, idealHeight: 540)
+        .onAppear {
+            if newTodoTitle.isEmpty {
+                newTodoTitle = targetNodeTitle
+            }
         }
-        .onChange(of: selectedTab) { _, _ in
-            Task { await loadCurrentTab() }
+        .task(id: selectedTab) {
+            if !bridge.isConnected {
+                let ok = await bridge.checkStatus()
+                guard ok, !Task.isCancelled else { return }
+            }
+            await loadCurrentTab()
         }
     }
 
@@ -194,6 +201,9 @@ struct PilotMailPickerSheet: View {
         Group {
             if isLoading {
                 ProgressView("Loading folders…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage {
+                Text(errorMessage).font(.caption).foregroundStyle(.orange).padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if folders.isEmpty {
                 ContentUnavailableView("No folders loaded", systemImage: "folder")
             } else {
@@ -229,13 +239,16 @@ struct PilotMailPickerSheet: View {
                 Button("Create & Link") { createLinkedTodo() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .disabled(newTodoTitle.trimmingCharacters(in: .whitespaces).isEmpty && targetNodeTitle.isEmpty)
+                    .disabled(isCreatingTodo || (newTodoTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && targetNodeTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
             .padding(12)
             Divider()
 
             if isLoading {
                 ProgressView("Loading to-dos…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage {
+                Text(errorMessage).font(.caption).foregroundStyle(.orange).padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if todos.isEmpty {
                 ContentUnavailableView("No active to-dos in PilotMail", systemImage: "checklist")
             } else {
@@ -286,6 +299,9 @@ struct PilotMailPickerSheet: View {
 
             if isLoading {
                 ProgressView("Loading calendar events…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage {
+                Text(errorMessage).font(.caption).foregroundStyle(.orange).padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if filtered.isEmpty {
                 ContentUnavailableView("No calendar events found", systemImage: "calendar")
             } else {
@@ -359,8 +375,11 @@ struct PilotMailPickerSheet: View {
     private func loadEmails() async {
         isLoading = true; errorMessage = nil
         do {
-            emails = try await bridge.fetchEmails(query: emailQuery, limit: 60)
+            let result = try await bridge.fetchEmails(query: emailQuery, limit: 60)
+            guard !Task.isCancelled else { return }
+            emails = result
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = "Could not load emails: \(error.localizedDescription)"
         }
         isLoading = false
@@ -368,19 +387,40 @@ struct PilotMailPickerSheet: View {
 
     private func loadFolders() async {
         isLoading = true; errorMessage = nil
-        do { folders = try await bridge.fetchFolders() } catch { errorMessage = error.localizedDescription }
+        do {
+            let result = try await bridge.fetchFolders()
+            guard !Task.isCancelled else { return }
+            folders = result
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
+        }
         isLoading = false
     }
 
     private func loadTodos() async {
         isLoading = true; errorMessage = nil
-        do { todos = try await bridge.fetchTodos() } catch { errorMessage = error.localizedDescription }
+        do {
+            let result = try await bridge.fetchTodos()
+            guard !Task.isCancelled else { return }
+            todos = result
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
+        }
         isLoading = false
     }
 
     private func loadCalendar() async {
         isLoading = true; errorMessage = nil
-        do { events = try await bridge.fetchCalendarEvents() } catch { errorMessage = error.localizedDescription }
+        do {
+            let result = try await bridge.fetchCalendarEvents()
+            guard !Task.isCancelled else { return }
+            events = result
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
+        }
         isLoading = false
     }
 
@@ -394,10 +434,14 @@ struct PilotMailPickerSheet: View {
     }
 
     private func createLinkedTodo() {
+        guard !isCreatingTodo else { return }
         let title = newTodoTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalTitle = title.isEmpty ? targetNodeTitle : title
+        let finalTitle = title.isEmpty ? targetNodeTitle.trimmingCharacters(in: .whitespacesAndNewlines) : title
+        guard !finalTitle.isEmpty else { return }
+        isCreatingTodo = true
         Task {
             await controller.createAndLinkPilotMailTodo(title: finalTitle, to: targetNodeID)
+            isCreatingTodo = false
             dismiss()
         }
     }

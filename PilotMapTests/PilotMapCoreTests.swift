@@ -1853,4 +1853,278 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertNil(legacy.syncWithPilotMail)
         XCTAssertEqual(legacy.pilotMailTodoID, "abc-123")
     }
+
+    // MARK: - Wave 1 Hardening Regression Tests
+
+    func testSafeSubpathURLBlocksPathTraversal() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapSafePath-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let ok = try MapPackageStore.safeSubpathURL(relativePath: "emails/abc.json", inside: base)
+        XCTAssertTrue(ok.path.hasPrefix(base.standardizedFileURL.path + "/"))
+
+        for bad in ["../secret.txt", "emails/../../secret.txt", "/etc/passwd", "files\\evil", "files/a\0b", "", "."] {
+            XCTAssertThrowsError(try MapPackageStore.safeSubpathURL(relativePath: bad, inside: base), "Expected traversal error for \(bad)")
+        }
+
+        XCTAssertThrowsError(try MapPackageStore.loadEmailSnapshot(relativePath: "../../etc/passwd", in: base))
+    }
+
+    func testHTML5ExporterPreventsScriptAndJavascriptXSS() {
+        var map = MindMapData.blank(title: "XSS Test")
+        let child = map.addChild(to: map.rootID, title: "</SCRIPT><script>alert(1)</script>")!
+        map.addLink(TopicLink(title: "Evil", urlString: "javascript:alert(1)", kind: .web), to: child)
+        map.addLink(TopicLink(title: "Good", urlString: "https://example.com", kind: .web), to: child)
+        let layout = LayoutEngine.computeLayout(for: map)
+        let html = HTML5Exporter.exportInteractiveHTML(map: map, layout: layout, theme: .classic)
+        XCTAssertFalse(html.contains("</SCRIPT><script>"))
+        XCTAssertTrue(html.contains("function isSafeURL"))
+        XCTAssertTrue(html.contains("noopener noreferrer"))
+    }
+
+    func testGlobalSearchSnippetUnicodeSafety() {
+        var map = MindMapData.blank(title: "Unicode Search")
+        let child = map.addChild(to: map.rootID, title: "Notes Topic")!
+        map.setNotes("Trip to İSTANBUL and Straße / ẞ test notes with extra context padding around the word.", on: child)
+        let hits1 = GlobalSearchEngine.search(query: "istanbul", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertEqual(hits1.count, 1)
+        let hits2 = GlobalSearchEngine.search(query: "ss", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertFalse(hits2.isEmpty)
+    }
+
+    func testFormulaOverflowAndLeadingDecimals() {
+        var map = MindMapData.blank(title: "Formula Edge Cases")
+        map.addProperty(TopicProperty(name: "Huge", type: .formula, formula: "=10^20"), to: map.rootID)
+        map.addProperty(TopicProperty(name: "Frac", type: .formula, formula: "=.5 + .25"), to: map.rootID)
+        let eval = FormulaEngine.evaluateAll(map: map)
+        XCTAssertEqual(eval.value(nodeID: map.rootID, propertyName: "Frac"), .number(0.75))
+        let hugeDisplay = eval.result(nodeID: map.rootID, propertyID: map.nodes[map.rootID]!.properties[0].id)?.displayText ?? ""
+        XCTAssertFalse(hugeDisplay.isEmpty)
+        XCTAssertNotEqual(hugeDisplay, "#NUM!")
+        XCTAssertFalse(FormulaEngine.formatCurrency(1e20, symbol: "$").isEmpty)
+    }
+
+    func testDropboxArgHeaderEmojiAndSyncPlannerEdgeCases() throws {
+        // Emoji encodes as valid JSON UTF-16 surrogate pair
+        let header = DropboxClient.argHeader(["path": "/maps/🚀.pilotmap"])
+        XCTAssertTrue(header.contains(#"\ud83d\ude80"#))
+        let parsed = try JSONSerialization.jsonObject(with: Data(header.utf8)) as? [String: String]
+        XCTAssertEqual(parsed?["path"], "/maps/🚀.pilotmap")
+
+        // Duplicate mapIDs never crash planner
+        let sharedID = UUID()
+        let m1 = MapSyncManifest(mapID: sharedID, title: "Old", syncRevision: 1, modifiedAt: Date(timeIntervalSince1970: 10), deviceID: "a", deviceName: "A", mapJSONHash: "h1")
+        let m2 = MapSyncManifest(mapID: sharedID, title: "New", syncRevision: 2, modifiedAt: Date(timeIntervalSince1970: 20), deviceID: "a", deviceName: "A", mapJSONHash: "h2")
+        let actions = MapSyncPlanner.plan(localMaps: [m1, m2], remoteManifests: [], ledger: MapSyncLedger())
+        XCTAssertEqual(actions.count, 1)
+        XCTAssertEqual(actions[0].title, "New")
+
+        // Deletion tombstone plans .deleteRemote
+        var ledger = MapSyncLedger()
+        ledger[sharedID] = MapSyncLedgerEntry(lastSyncedMapHash: "h2", lastSyncedRevision: 2, deletedAt: Date())
+        let delActions = MapSyncPlanner.plan(localMaps: [], remoteManifests: [m2], ledger: ledger)
+        XCTAssertEqual(delActions.first?.kind, .deleteRemote)
+    }
+
+    func testMapSanitizerPreservesDatesAndScrubsExtendedFields() {
+        var map = MindMapData.blank(title: "Call (415) 555-1234 on 2026-12-30")
+        map.lastEditedByDeviceName = "Erik's MacBook"
+        let child = map.addChild(to: map.rootID, title: "Deadline 2026-12-30 reach alice@example.com")!
+        map.addProperty(TopicProperty(name: "Contact", type: .text, value: "bob@example.com"), to: child)
+        map.addTag("#tel-415-555-9999", to: [child])
+
+        let sanitized = MapSanitizer.sanitize(map, options: SanitizeOptions(redactEmailsAndPhones: true)).map
+        XCTAssertTrue(sanitized.title.contains("2026-12-30"))
+        XCTAssertTrue(sanitized.title.contains("[phone redacted]"))
+        XCTAssertNil(sanitized.lastEditedByDeviceName)
+        let n = sanitized.nodes[child]!
+        XCTAssertTrue(n.title.contains("2026-12-30"))
+        XCTAssertTrue(n.title.contains("[email redacted]"))
+        XCTAssertEqual(n.properties.first?.value, "[email redacted]")
+    }
+
+    func testStreamedShareCaptureAndSingleFallbackMap() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapStreamShare-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let attDir = MapPackageStore.shareInboxAttachmentsURL(in: tempDir)
+        try FileManager.default.createDirectory(at: attDir, withIntermediateDirectories: true)
+        let stagedFile = attDir.appendingPathComponent("sample.txt")
+        try Data("streamed content".utf8).write(to: stagedFile)
+
+        let item1 = MapPackageStore.ShareCaptureItem(
+            title: "First item",
+            attachmentFileName: "sample.txt",
+            stagedAttachmentRelativePath: "attachments/sample.txt",
+            isImage: false
+        )
+        let item2 = MapPackageStore.ShareCaptureItem(title: "Second item")
+        try MapPackageStore.enqueueShareCapture(item1, in: tempDir)
+        try MapPackageStore.enqueueShareCapture(item2, in: tempDir)
+
+        let modified = MapPackageStore.ingestPendingShareCaptures(in: tempDir)
+        XCTAssertEqual(modified.count, 1)
+        let maps = MapPackageStore.listMaps(in: tempDir)
+        XCTAssertEqual(maps.count, 1)
+        let loaded = try MapPackageStore.load(from: maps[0].url)
+        let firstNode = try XCTUnwrap(loaded.nodes.values.first { $0.title == "First item" })
+        XCTAssertEqual(firstNode.attachments.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stagedFile.path))
+    }
+
+    func testDeepFloatingSubtreeLayoutAndMergeCleanupAndMultiLevelCriticalPath() throws {
+        // 25-level deep floating tree must finish quickly (memoized height)
+        var map = MindMapData.blank(title: "Deep Float")
+        var cur = map.addFloatingTopic(at: Point2D(x: 200, y: 0), title: "F0")
+        for i in 1...25 {
+            cur = map.addChild(to: cur, title: "F\(i)")!
+        }
+        let start = Date()
+        let layout = LayoutEngine.computeLayout(for: map)
+        XCTAssertEqual(layout.nodes.count, 27)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2.0)
+
+        // Merge cleans dangling dependencies
+        var m2 = MindMapData.blank(title: "Merge Clean")
+        let a = m2.addChild(to: m2.rootID, title: "A")!
+        let b = m2.addChild(to: m2.rootID, title: "B")!
+        let c = m2.addChild(to: m2.rootID, title: "C")!
+        m2.setTask(TaskInfo(isDone: false), on: [a, b, c])
+        XCTAssertTrue(m2.addDependency(TaskDependency(predecessorID: b), to: c))
+        _ = m2.mergeNodes([a, b], into: a)
+        XCTAssertTrue(m2.nodes[c]?.task?.dependencies.isEmpty == true)
+
+        // 3-level ancestor critical path propagation
+        let cal = Calendar.current
+        let d0 = ProjectPlanningEngine.startOfDay(Date(timeIntervalSince1970: 1_767_225_600), calendar: cal)
+        var m3 = MindMapData.blank(title: "Crit Ancestor")
+        let top = m3.addChild(to: m3.rootID, title: "Top")!
+        let mid = m3.addChild(to: top, title: "Mid")!
+        let leaf = m3.addChild(to: mid, title: "Leaf")!
+        m3.setTask(TaskInfo(startDate: d0, dueDate: ProjectPlanningEngine.addDays(4, to: d0, calendar: cal)), on: [leaf])
+        let plan = ProjectPlanningEngine.analyze(map: m3, calendar: cal)
+        XCTAssertEqual(plan.metrics(for: leaf)?.isCritical, true)
+        XCTAssertEqual(plan.metrics(for: mid)?.isCritical, true)
+        XCTAssertEqual(plan.metrics(for: top)?.isCritical, true)
+    }
+
+    // MARK: - Wave 2 Tests (UndoHistory Coalescing & Future Stack Cap)
+
+    func testUndoHistoryCoalescesWithinWindowAndSeparatesOutsideOrDifferentKeys() {
+        var history = UndoHistory<String>(maxSteps: 10)
+        let t0 = Date(timeIntervalSince1970: 1_000)
+
+        // First edit records "v0" with coalesceKey "notes|1"
+        history.record(previousState: "v0", label: "Edit Notes", coalesceKey: "notes|1", coalesceWindow: 0.65, now: t0)
+        // Second edit 0.3s later with same key must coalesce, preserving "v0"
+        history.record(previousState: "v1", label: "Edit Notes", coalesceKey: "notes|1", coalesceWindow: 0.65, now: t0.addingTimeInterval(0.30))
+        XCTAssertEqual(history.past.count, 1)
+        XCTAssertEqual(history.past.first?.state, "v0")
+
+        // Edit 0.5s after the previous (still within 0.65s window of last) also coalesces
+        history.record(previousState: "v2", label: "Edit Notes", coalesceKey: "notes|1", coalesceWindow: 0.65, now: t0.addingTimeInterval(0.80))
+        XCTAssertEqual(history.past.count, 1)
+        XCTAssertEqual(history.past.first?.state, "v0")
+
+        // Edit outside the 0.65s window creates a new undo step
+        history.record(previousState: "v3", label: "Edit Notes", coalesceKey: "notes|1", coalesceWindow: 0.65, now: t0.addingTimeInterval(2.00))
+        XCTAssertEqual(history.past.count, 2)
+        XCTAssertEqual(history.past.last?.state, "v3")
+
+        // Different key within window creates a new undo step
+        history.record(previousState: "v4", label: "Change Style", coalesceKey: "style|1", coalesceWindow: 0.65, now: t0.addingTimeInterval(2.10))
+        XCTAssertEqual(history.past.count, 3)
+
+        // Undo sequence returns v4, v3, v0
+        XCTAssertEqual(history.undo(current: "v5")?.state, "v4")
+        XCTAssertEqual(history.undo(current: "v4")?.state, "v3")
+        XCTAssertEqual(history.undo(current: "v3")?.state, "v0")
+        XCTAssertNil(history.undo(current: "v0"))
+    }
+
+    func testUndoHistoryCapsFutureStackAtMaxSteps() {
+        var history = UndoHistory<Int>(maxSteps: 3)
+        history.record(previousState: 0, label: "Step 1")
+        history.record(previousState: 1, label: "Step 2")
+        history.record(previousState: 2, label: "Step 3")
+        history.record(previousState: 3, label: "Step 4")
+        XCTAssertEqual(history.past.count, 3)
+
+        _ = history.undo(current: 4)
+        _ = history.undo(current: 3)
+        _ = history.undo(current: 2)
+        XCTAssertEqual(history.future.count, 3)
+        XCTAssertEqual(history.future.last?.state, 2)
+
+        // Record new action clears future
+        history.record(previousState: 1, label: "Branch")
+        XCTAssertTrue(history.future.isEmpty)
+    }
+
+    // MARK: - Wave 3 Tests (Mocked Dropbox Retry & Diagnostics Ring Buffer)
+
+    func testDropboxClientRetries429And500WithURLProtocol() async throws {
+        final class RetryMockURLProtocol: URLProtocol, @unchecked Sendable {
+            nonisolated(unsafe) static var responses: [(Int, [String: String], Data)] = []
+            nonisolated(unsafe) static var callCount: Int = 0
+            private static let lock = NSLock()
+
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+            override func startLoading() {
+                let (status, headers, body): (Int, [String: String], Data) = Self.lock.withLock {
+                    Self.callCount += 1
+                    if Self.responses.isEmpty {
+                        return (500, [:], Data())
+                    }
+                    return Self.responses.removeFirst()
+                }
+                guard let url = request.url ?? URL(string: "https://api.dropboxapi.com/2/files/list_folder"),
+                      let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else {
+                    client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                    return
+                }
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+
+            override func stopLoading() {}
+        }
+
+        let okJSON = Data(#"{"entries":[{"tag":"file",".tag":"file","name":"map.json","path_lower":"/map.json","path_display":"/map.json","rev":"r1"}],"cursor":"c","has_more":false}"#.utf8)
+        RetryMockURLProtocol.callCount = 0
+        RetryMockURLProtocol.responses = [
+            (429, ["Retry-After": "0"], Data()),
+            (500, [:], Data()),
+            (200, ["Content-Type": "application/json"], okJSON)
+        ]
+
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [RetryMockURLProtocol.self]
+        let mockSession = URLSession(configuration: cfg)
+        let client = DropboxClient(session: mockSession, tokenProvider: { "test-token" })
+
+        let entries = try await client.listFolder(path: "", recursive: false)
+        XCTAssertEqual(RetryMockURLProtocol.callCount, 3)
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries[0].name, "map.json")
+    }
+
+    func testPilotMapLogRingBufferAndExportDiagnostics() {
+        for i in 1...170 {
+            PilotMapLog.record("test", "event-\(i)")
+        }
+        let recent = PilotMapLog.recentEntries()
+        XCTAssertEqual(recent.count, 150)
+        XCTAssertFalse(recent.contains { $0.contains("event-1]") || $0.hasSuffix("event-1") })
+        XCTAssertTrue(recent.last?.contains("event-170") == true)
+        let exported = PilotMapLog.exportDiagnostics()
+        XCTAssertTrue(exported.contains("[test] event-170"))
+        XCTAssertEqual(exported.components(separatedBy: "\n").count, 150)
+    }
 }

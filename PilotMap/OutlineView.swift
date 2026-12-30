@@ -70,6 +70,8 @@ struct OutlineView: View {
                 }
             }
         }
+        .focusable()
+        .focusEffectDisabled()
         .onKeyPress(.tab) {
             guard controller.editingNodeID == nil else { return .ignored }
             controller.addChild(beginEdit: true)
@@ -140,6 +142,7 @@ struct OutlineView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(row.node.isCollapsed ? "Expand \(row.node.title)" : "Collapse \(row.node.title)")
             } else {
                 Circle()
                     .fill(branchColor)
@@ -158,6 +161,7 @@ struct OutlineView: View {
                 }
                 .buttonStyle(.plain)
                 .help(task.isDone ? "Mark Not Done" : "Mark Done")
+                .accessibilityLabel(task.isDone ? "Mark \(row.node.title) not done" : "Mark \(row.node.title) done")
             }
 
             // Title or inline TextField

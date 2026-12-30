@@ -8,6 +8,12 @@ struct MobileLibraryView: View {
     @State private var showNewMapAlert = false
     @State private var newMapTitle = ""
     @State private var navPath = NavigationPath()
+    @State private var todoItems: [MobileTodoEntry] = []
+    @State private var mapPendingDelete: LibraryMapEntry?
+
+    private var todoReloadKey: String {
+        "\(selectedTab)|\(store.entries.count)|\(store.activeMap?.modifiedAt.timeIntervalSince1970 ?? 0)"
+    }
 
     private var filteredEntries: [LibraryMapEntry] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -62,12 +68,45 @@ struct MobileLibraryView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.bottom, 64)
-                    .task {
+                    .safeAreaPadding(.bottom, 12)
+                    .padding(.bottom, 52)
+                    .task(id: toast) {
                         try? await Task.sleep(for: .seconds(2.5))
                         if store.lastToast == toast { store.lastToast = nil }
                     }
             }
+        }
+        .onChange(of: store.pendingDeepLinkMapID) { _, mapID in
+            guard let mapID else { return }
+            selectedTab = 0
+            navPath = NavigationPath()
+            navPath.append(mapID)
+            store.pendingDeepLinkMapID = nil
+        }
+        .task(id: todoReloadKey) {
+            let loaded = await store.loadAllTodos()
+            guard !Task.isCancelled else { return }
+            todoItems = loaded
+        }
+        .confirmationDialog(
+            "Delete Mind Map?",
+            isPresented: Binding(
+                get: { mapPendingDelete != nil },
+                set: { if !$0 { mapPendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let entry = mapPendingDelete {
+                    store.deleteMap(entry)
+                }
+                mapPendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) {
+                mapPendingDelete = nil
+            }
+        } message: {
+            Text("This removes “\(mapPendingDelete?.meta.title ?? "this map")” from this iPhone and syncs the deletion to Dropbox.")
         }
     }
 
@@ -96,7 +135,7 @@ struct MobileLibraryView: View {
                                 Text(entry.meta.title)
                                     .font(.headline)
                                     .foregroundStyle(.primary)
-                                Text("\(entry.meta.nodeCount) topics · \(entry.meta.modifiedAt.formatted(date: .abbreviated, time: .shortened))")
+                                Text("\(entry.meta.nodeCount) \(entry.meta.nodeCount == 1 ? "topic" : "topics") · \(entry.meta.modifiedAt.formatted(date: .abbreviated, time: .shortened))")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -108,7 +147,7 @@ struct MobileLibraryView: View {
                     }
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
-                            store.deleteMap(entry)
+                            mapPendingDelete = entry
                         } label: {
                             Label("Delete", systemImage: "trash")
                         }
@@ -136,12 +175,13 @@ struct MobileLibraryView: View {
                 } label: {
                     Image(systemName: "plus")
                 }
+                .accessibilityLabel("New Mind Map")
             }
         }
     }
 
     private var todosList: some View {
-        let items = store.allTodos()
+        let items = todoItems
         return List {
             if items.isEmpty {
                 ContentUnavailableView(
@@ -153,13 +193,19 @@ struct MobileLibraryView: View {
                 ForEach(items) { item in
                     HStack(spacing: 12) {
                         Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             store.toggleTodo(item)
+                            Task {
+                                let loaded = await store.loadAllTodos()
+                                todoItems = loaded
+                            }
                         } label: {
                             Image(systemName: item.isDone ? "checkmark.circle.fill" : (item.isMilestone ? "diamond" : "circle"))
                                 .font(.title3)
                                 .foregroundStyle(item.isDone ? Color.green : (item.isMilestone ? Color.orange : Color.secondary))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(item.isDone ? "Mark \(item.title) not done" : "Mark \(item.title) done")
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.title)
@@ -189,6 +235,7 @@ struct MobileLibraryView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Open \(item.title) in \(item.mapTitle)")
                     }
                 }
             }

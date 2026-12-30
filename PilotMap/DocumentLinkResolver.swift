@@ -196,7 +196,12 @@ enum DocumentLinkResolver {
     }
 
     static func reconnectShare(_ serverURLString: String) {
-        guard let url = URL(string: serverURLString) else { return }
+        guard let url = URL(string: serverURLString),
+              let scheme = url.scheme?.lowercased(),
+              ["smb", "nfs", "afp", "afps", "dav", "davs", "https"].contains(scheme) else {
+            PilotMapLog.security.warning("Blocked unsafe share URL scheme")
+            return
+        }
         NSWorkspace.shared.open(url)
     }
 

@@ -13,6 +13,7 @@ struct MobileEmailReaderSheet: View {
 
     @State private var snapshot: EmailSnapshotPackage?
     @State private var selectedIndex: Int = 0
+    @State private var allowRemoteImages: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -67,7 +68,7 @@ struct MobileEmailReaderSheet: View {
                         Divider()
 
                         if !msg.htmlBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            SafeEmailHTMLView(html: msg.htmlBody)
+                            SafeEmailHTMLView(html: msg.htmlBody, allowRemoteImages: allowRemoteImages)
                         } else {
                             ScrollView {
                                 Text(msg.textBody.isEmpty ? emailRef.snippet : msg.textBody)
@@ -115,6 +116,14 @@ struct MobileEmailReaderSheet: View {
                         }
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        allowRemoteImages.toggle()
+                    } label: {
+                        Image(systemName: allowRemoteImages ? "eye.slash" : "photo")
+                    }
+                    .accessibilityLabel(allowRemoteImages ? "Hide remote images" : "Load remote images")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
@@ -130,24 +139,33 @@ struct MobileEmailReaderSheet: View {
 
 private struct SafeEmailHTMLView: UIViewRepresentable {
     let html: String
+    let allowRemoteImages: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
         view.isOpaque = false
         view.backgroundColor = .systemBackground
         return view
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        let imgPolicy = allowRemoteImages ? "data: https:" : "data:"
         let wrapped = """
         <!doctype html>
         <html>
         <head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="color-scheme" content="light dark">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imgPolicy); style-src 'unsafe-inline'; font-src data:; form-action 'none';">
         <style>
-          body { font-family: -apple-system, sans-serif; font-size: 15px; padding: 12px; color: #111; }
+          :root { color-scheme: light dark; }
+          body { font-family: -apple-system, sans-serif; font-size: 15px; padding: 12px; color: #111; word-wrap: break-word; }
           @media (prefers-color-scheme: dark) { body { color: #eee; background: #1c1c1e; } a { color: #64a8ff; } }
           img { max-width: 100%; height: auto; }
         </style>
@@ -155,7 +173,36 @@ private struct SafeEmailHTMLView: UIViewRepresentable {
         <body>\(html)</body>
         </html>
         """
-        uiView.loadHTMLString(wrapped, baseURL: nil)
+        if context.coordinator.lastHTML != wrapped {
+            context.coordinator.lastHTML = wrapped
+            uiView.loadHTMLString(wrapped, baseURL: nil)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var lastHTML: String = ""
+        private static let allowedSchemes: Set<String> = ["http", "https", "mailto"]
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+        ) {
+            let url = navigationAction.request.url
+            if navigationAction.navigationType == .linkActivated {
+                if let url, let scheme = url.scheme?.lowercased(), Self.allowedSchemes.contains(scheme) {
+                    UIApplication.shared.open(url)
+                }
+                decisionHandler(.cancel)
+                return
+            }
+            if url == nil || url?.absoluteString == "about:blank" {
+                decisionHandler(.allow)
+            } else {
+                decisionHandler(.cancel)
+            }
+        }
     }
 }
 
@@ -163,22 +210,46 @@ private struct SafeEmailHTMLView: UIViewRepresentable {
 
 struct MobileQuickLookPreview: UIViewControllerRepresentable {
     let fileURL: URL
+    @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(fileURL: fileURL)
+        Coordinator(fileURL: fileURL, dismiss: dismiss)
     }
 
     func makeUIViewController(context: Context) -> UINavigationController {
         let controller = QLPreviewController()
         controller.dataSource = context.coordinator
+        controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .done,
+            target: context.coordinator,
+            action: #selector(Coordinator.doneTapped)
+        )
         return UINavigationController(rootViewController: controller)
     }
 
-    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {
+        context.coordinator.dismiss = dismiss
+        if context.coordinator.fileURL != fileURL {
+            context.coordinator.fileURL = fileURL
+            if let ql = uiViewController.viewControllers.first as? QLPreviewController {
+                ql.reloadData()
+            }
+        }
+    }
 
+    @MainActor
     final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        let fileURL: URL
-        init(fileURL: URL) { self.fileURL = fileURL }
+        var fileURL: URL
+        var dismiss: DismissAction
+
+        init(fileURL: URL, dismiss: DismissAction) {
+            self.fileURL = fileURL
+            self.dismiss = dismiss
+        }
+
+        @objc func doneTapped() {
+            dismiss()
+        }
 
         func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {

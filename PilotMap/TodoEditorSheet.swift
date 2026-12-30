@@ -37,7 +37,7 @@ struct TodoEditorSheet: View {
                 } label: {
                     Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 22))
-                        .foregroundStyle(isDone ? Color.green : Color(hex: "#8A6D2F"))
+                        .foregroundStyle(isDone ? Color.green : Color.orange)
                 }
                 .buttonStyle(.plain)
                 .help(isDone ? "Mark Not Done" : "Mark Done")
@@ -71,6 +71,15 @@ struct TodoEditorSheet: View {
                     .controlSize(.small)
                 } else {
                     Button {
+                        controller.saveEditedTodo(
+                            nodeID: nodeID,
+                            title: title,
+                            notes: notes,
+                            isDone: isDone,
+                            priority: priority == 0 ? nil : priority,
+                            dueDate: hasDueDate ? dueDate : nil,
+                            progress: Int(progress.rounded())
+                        )
                         controller.syncTaskWithPilotMailNow(nodeID: nodeID)
                         isWaitingForPilotMail = true
                     } label: {
@@ -170,7 +179,7 @@ struct TodoEditorSheet: View {
         .onAppear {
             guard let node = controller.map.nodes[nodeID] else { return }
             let t = node.task ?? TaskInfo()
-            title = (t.pilotMailTodoTitle?.isEmpty == false) ? t.pilotMailTodoTitle! : node.title
+            title = t.pilotMailTodoTitle.flatMap { $0.isEmpty ? nil : $0 } ?? node.title
             notes = t.notes ?? ""
             isDone = t.isDone
             priority = t.priority ?? 0

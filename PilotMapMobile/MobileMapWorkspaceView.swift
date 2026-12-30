@@ -14,6 +14,7 @@ struct MobileMapWorkspaceView: View {
     @State private var fitRequestID: Int = 0
     @State private var showAddAlert = false
     @State private var newTopicTitle = ""
+    @State private var topicPendingDeleteID: UUID?
 
     var body: some View {
         Group {
@@ -49,7 +50,8 @@ struct MobileMapWorkspaceView: View {
                             selectedNodeID: $store.selectedNodeID,
                             onEditTopic: { id in editingNodeID = id },
                             onToggleDone: { id in
-                                store.mutateActiveMap { m in
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                store.mutateActiveMap(label: "Toggle Task") { m in
                                     guard var node = m.nodes[id] else { return }
                                     var t = node.task ?? TaskInfo()
                                     t.isDone.toggle()
@@ -59,7 +61,7 @@ struct MobileMapWorkspaceView: View {
                                 }
                             },
                             onToggleCollapse: { id in
-                                store.mutateActiveMap { m in
+                                store.mutateActiveMap(label: "Toggle Collapse") { m in
                                     m.toggleCollapse([id])
                                 }
                             },
@@ -69,10 +71,8 @@ struct MobileMapWorkspaceView: View {
                                 showAddAlert = true
                             },
                             onDelete: { id in
-                                store.mutateActiveMap { m in
-                                    guard id != m.rootID else { return }
-                                    m.deleteNodes([id])
-                                }
+                                guard id != map.rootID else { return }
+                                topicPendingDeleteID = id
                             }
                         )
                     }
@@ -81,6 +81,14 @@ struct MobileMapWorkspaceView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            store.undo()
+                        } label: {
+                            Image(systemName: "arrow.uturn.backward")
+                        }
+                        .disabled(!store.canUndo)
+                        .accessibilityLabel(store.undoLabel)
                         if mode == .map {
                             Button {
                                 fitRequestID += 1
@@ -94,6 +102,7 @@ struct MobileMapWorkspaceView: View {
                         } label: {
                             Image(systemName: DropboxSyncEngine.shared.isConnected ? "checkmark.icloud" : "icloud")
                         }
+                        .accessibilityLabel("Sync and Backups")
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button {
@@ -111,10 +120,7 @@ struct MobileMapWorkspaceView: View {
                         Spacer()
                         if let sel = store.selectedNodeID, sel != map.rootID {
                             Button(role: .destructive) {
-                                store.mutateActiveMap { m in
-                                    m.deleteNodes([sel])
-                                }
-                                store.selectedNodeID = map.rootID
+                                topicPendingDeleteID = sel
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
@@ -141,7 +147,8 @@ struct MobileMapWorkspaceView: View {
                         let raw = newTopicTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         newTopicTitle = ""
                         guard !raw.isEmpty else { return }
-                        store.mutateActiveMap { m in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        store.mutateActiveMap(label: "Add Subtopic") { m in
                             let parsed = MindMapData.extractInlineTags(from: raw)
                             if let created = m.addChild(to: parentID, title: parsed.cleanTitle) {
                                 for tag in parsed.tags {
@@ -151,6 +158,33 @@ struct MobileMapWorkspaceView: View {
                             }
                         }
                     }
+                }
+                .confirmationDialog(
+                    "Delete Topic?",
+                    isPresented: Binding(
+                        get: { topicPendingDeleteID != nil },
+                        set: { if !$0 { topicPendingDeleteID = nil } }
+                    ),
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete Topic", role: .destructive) {
+                        if let targetID = topicPendingDeleteID, targetID != map.rootID {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            store.mutateActiveMap(label: "Delete Topic") { m in
+                                m.deleteNodes([targetID])
+                            }
+                            if store.selectedNodeID == targetID {
+                                store.selectedNodeID = map.rootID
+                            }
+                        }
+                        topicPendingDeleteID = nil
+                    }
+                    Button("Cancel", role: .cancel) {
+                        topicPendingDeleteID = nil
+                    }
+                } message: {
+                    let topicTitle = topicPendingDeleteID.flatMap { map.nodes[$0]?.title } ?? "this topic"
+                    Text("This removes “\(topicTitle)” and its subtopics. You can undo right afterward.")
                 }
             } else {
                 ContentUnavailableView("Select a Map", systemImage: "point.3.connected.trianglepath.dotted")

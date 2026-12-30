@@ -71,10 +71,19 @@ public struct MapSyncLedgerEntry: Codable, Equatable, Sendable {
 public struct MapSyncLedger: Codable, Equatable, Sendable {
     public var entries: [String: MapSyncLedgerEntry]
     public var lastSyncAt: Date?
+    public var cachedManifestRevs: [String: String]?
+    public var cachedManifests: [String: MapSyncManifest]?
 
-    public init(entries: [String: MapSyncLedgerEntry] = [:], lastSyncAt: Date? = nil) {
+    public init(
+        entries: [String: MapSyncLedgerEntry] = [:],
+        lastSyncAt: Date? = nil,
+        cachedManifestRevs: [String: String]? = nil,
+        cachedManifests: [String: MapSyncManifest]? = nil
+    ) {
         self.entries = entries
         self.lastSyncAt = lastSyncAt
+        self.cachedManifestRevs = cachedManifestRevs
+        self.cachedManifests = cachedManifests
     }
 
     public subscript(mapID: UUID) -> MapSyncLedgerEntry? {
@@ -178,6 +187,19 @@ public enum MapSyncPlanner {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
+    public static func sha256Hex(fileAt url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        let chunkSize = 65_536
+        while true {
+            let chunk = try handle.read(upToCount: chunkSize) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     public static func buildManifest(
         for packageURL: URL,
         deviceID: String,
@@ -186,27 +208,30 @@ public enum MapSyncPlanner {
         let fm = FileManager.default
         let mapURL = packageURL.appendingPathComponent(MapPackageStore.mapFileName)
         let mapData = try Data(contentsOf: mapURL)
-        let map = try MapPackageStore.load(from: packageURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let map = try decoder.decode(MindMapData.self, from: mapData)
         let mapHash = sha256Hex(mapData)
 
         var entries: [MapSyncFileEntry] = []
         for sub in syncedSubfolders {
             let dir = packageURL.appendingPathComponent(sub, isDirectory: true)
-            guard let items = try? fm.contentsOfDirectory(
+            guard fm.fileExists(atPath: dir.path) else { continue }
+            let items = try fm.contentsOfDirectory(
                 at: dir,
                 includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey],
                 options: [.skipsHiddenFiles]
-            ) else { continue }
+            )
             for fileURL in items {
-                let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
-                guard vals?.isRegularFile == true else { continue }
-                guard let fileData = try? Data(contentsOf: fileURL) else { continue }
+                let vals = try fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
+                guard vals.isRegularFile == true else { continue }
+                let fileHash = try sha256Hex(fileAt: fileURL)
                 let rel = "\(sub)/\(fileURL.lastPathComponent)"
                 entries.append(MapSyncFileEntry(
                     relativePath: rel,
-                    sha256: sha256Hex(fileData),
-                    size: fileData.count,
-                    modifiedAt: vals?.contentModificationDate ?? map.modifiedAt
+                    sha256: fileHash,
+                    size: vals.fileSize ?? 0,
+                    modifiedAt: vals.contentModificationDate ?? map.modifiedAt
                 ))
             }
         }
@@ -224,13 +249,23 @@ public enum MapSyncPlanner {
         )
     }
 
+    private static func hashDictionary(for manifest: MapSyncManifest?) -> [String: String] {
+        guard let files = manifest?.files else { return [:] }
+        var dict: [String: String] = [:]
+        dict.reserveCapacity(files.count)
+        for f in files {
+            dict[f.relativePath] = f.sha256
+        }
+        return dict
+    }
+
     public static func fileDiff(
         local: MapSyncManifest?,
         remote: MapSyncManifest?,
         ledger: MapSyncLedgerEntry?
     ) -> MapSyncFileDiff {
-        let localMap = Dictionary(uniqueKeysWithValues: (local?.files ?? []).map { ($0.relativePath, $0.sha256) })
-        let remoteMap = Dictionary(uniqueKeysWithValues: (remote?.files ?? []).map { ($0.relativePath, $0.sha256) })
+        let localMap = hashDictionary(for: local)
+        let remoteMap = hashDictionary(for: remote)
         let baseMap = ledger?.fileHashes ?? [:]
 
         let allPaths = Set(localMap.keys).union(remoteMap.keys).union(baseMap.keys).sorted()
@@ -293,8 +328,14 @@ public enum MapSyncPlanner {
         remoteManifests: [MapSyncManifest],
         ledger: MapSyncLedger
     ) -> [MapSyncPlannedAction] {
-        let localByID = Dictionary(uniqueKeysWithValues: localMaps.map { ($0.mapID, $0) })
-        let remoteByID = Dictionary(uniqueKeysWithValues: remoteManifests.map { ($0.mapID, $0) })
+        let localByID = Dictionary(
+            localMaps.map { ($0.mapID, $0) },
+            uniquingKeysWith: { lhs, rhs in lhs.modifiedAt >= rhs.modifiedAt ? lhs : rhs }
+        )
+        let remoteByID = Dictionary(
+            remoteManifests.map { ($0.mapID, $0) },
+            uniquingKeysWith: { lhs, rhs in lhs.modifiedAt >= rhs.modifiedAt ? lhs : rhs }
+        )
         let allIDs = Set(localByID.keys).union(remoteByID.keys).sorted { $0.uuidString < $1.uuidString }
 
         var actions: [MapSyncPlannedAction] = []
@@ -309,15 +350,6 @@ public enum MapSyncPlanner {
             case (let l?, nil):
                 if entry?.deletedAt != nil {
                     actions.append(MapSyncPlannedAction(mapID: mapID, title: l.title, kind: .noop, localManifest: l))
-                } else if entry != nil && l.mapJSONHash == entry?.lastSyncedMapHash {
-                    // Previously synced, now missing remotely — delete local? Wait: protect user data by only deleting if explicitly marked.
-                    actions.append(MapSyncPlannedAction(
-                        mapID: mapID,
-                        title: l.title,
-                        kind: .uploadNewMap,
-                        localManifest: l,
-                        filesToUpload: l.files.map(\.relativePath)
-                    ))
                 } else {
                     actions.append(MapSyncPlannedAction(
                         mapID: mapID,
@@ -348,15 +380,14 @@ public enum MapSyncPlanner {
                     continue
                 }
 
+                let localHashes = hashDictionary(for: l)
+                let remoteHashes = hashDictionary(for: r)
+
                 guard let base = entry else {
                     // No common baseline yet and hashes differ -> resolve safely by newer modifiedAt and keep conflict copy
                     let winner: MapSyncConflictWinner = (l.modifiedAt >= r.modifiedAt) ? .local : .remote
-                    let allUpload = winner == .local ? l.files.map(\.relativePath).filter { path in
-                        r.files.first(where: { $0.relativePath == path })?.sha256 != l.files.first(where: { $0.relativePath == path })?.sha256
-                    } : []
-                    let allDownload = winner == .remote ? r.files.map(\.relativePath).filter { path in
-                        l.files.first(where: { $0.relativePath == path })?.sha256 != r.files.first(where: { $0.relativePath == path })?.sha256
-                    } : []
+                    let allUpload = winner == .local ? l.files.map(\.relativePath).filter { remoteHashes[$0] != localHashes[$0] } : []
+                    let allDownload = winner == .remote ? r.files.map(\.relativePath).filter { localHashes[$0] != remoteHashes[$0] } : []
                     actions.append(MapSyncPlannedAction(
                         mapID: mapID,
                         title: winner == .local ? l.title : r.title,
@@ -372,19 +403,28 @@ public enum MapSyncPlanner {
                 let localChanged = (l.mapJSONHash != base.lastSyncedMapHash) || !diff.toUpload.isEmpty || !diff.removedLocally.isEmpty
                 let remoteChanged = (r.mapJSONHash != base.lastSyncedMapHash) || !diff.toDownload.isEmpty || !diff.removedRemotely.isEmpty
 
-                if localChanged && remoteChanged && !mapsEqual {
+                if mapsEqual && (!diff.toUpload.isEmpty || !diff.toDownload.isEmpty) && !diff.toUpload.isEmpty && !diff.toDownload.isEmpty {
+                    // Both devices added/changed assets while map.json is identical -> merge non-overlapping file changes safely
+                    let uploadSet = Set(diff.toUpload)
+                    let downloadSet = Set(diff.toDownload).subtracting(uploadSet)
+                    actions.append(MapSyncPlannedAction(
+                        mapID: mapID,
+                        title: l.title,
+                        kind: .resolveConflict(winner: l.modifiedAt >= r.modifiedAt ? .local : .remote),
+                        localManifest: l,
+                        remoteManifest: r,
+                        filesToUpload: Array(uploadSet).sorted(),
+                        filesToDownload: Array(downloadSet).sorted()
+                    ))
+                } else if localChanged && remoteChanged && !mapsEqual {
                     let winner: MapSyncConflictWinner = (l.modifiedAt >= r.modifiedAt) ? .local : .remote
                     let uploadSet = Set(diff.toUpload).union(winner == .local ? diff.toDownload : [])
                     let downloadSet = Set(diff.toDownload).union(winner == .remote ? diff.toUpload : [])
                     let uploadList = winner == .local
-                        ? l.files.map(\.relativePath).filter { path in
-                            uploadSet.contains(path) || r.files.first(where: { $0.relativePath == path })?.sha256 != l.files.first(where: { $0.relativePath == path })?.sha256
-                        }
+                        ? l.files.map(\.relativePath).filter { uploadSet.contains($0) || remoteHashes[$0] != localHashes[$0] }
                         : []
                     let downloadList = winner == .remote
-                        ? r.files.map(\.relativePath).filter { path in
-                            downloadSet.contains(path) || l.files.first(where: { $0.relativePath == path })?.sha256 != r.files.first(where: { $0.relativePath == path })?.sha256
-                        }
+                        ? r.files.map(\.relativePath).filter { downloadSet.contains($0) || localHashes[$0] != remoteHashes[$0] }
                         : []
                     actions.append(MapSyncPlannedAction(
                         mapID: mapID,

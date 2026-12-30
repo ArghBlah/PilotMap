@@ -63,15 +63,49 @@ struct GanttChartView: View {
             if visibleRows.isEmpty {
                 emptyState
             } else {
-                HSplitView {
-                    leftTaskOutline
-                        .frame(minWidth: 260, idealWidth: 320, maxWidth: 440)
-                    rightTimelineArea
-                        .frame(minWidth: 420)
-                }
+                synchronizedGanttBody
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private static let monthFormatter: DateFormatter = {
+        let df = DateFormatter(); df.dateFormat = "MMM yyyy"; return df
+    }()
+
+    private static let dayFormatter: DateFormatter = {
+        let df = DateFormatter(); df.dateFormat = "d"; return df
+    }()
+
+    private var synchronizedGanttBody: some View {
+        let range = dateRange
+        let dayW = zoomScale.dayWidth
+        let totalW = max(600, CGFloat(range.totalDays) * dayW)
+        let rowsHeight = CGFloat(visibleRows.count) * rowHeight + 40
+        let totalH = headerHeight + rowsHeight
+        let rowIndexByID = Dictionary(uniqueKeysWithValues: visibleRows.enumerated().map { ($0.element.0, $0.offset) })
+
+        return ScrollView(.vertical, showsIndicators: true) {
+            HStack(alignment: .top, spacing: 0) {
+                leftTaskOutline
+                    .frame(width: 310)
+                    .frame(minHeight: totalH, alignment: .top)
+                Divider()
+                ScrollView(.horizontal, showsIndicators: true) {
+                    ZStack(alignment: .topLeading) {
+                        timelineGrid(range: range, dayW: dayW, totalW: totalW, totalH: totalH)
+                        dependencyLayer(range: range, dayW: dayW, rowIndexByID: rowIndexByID)
+                        timelineHeader(range: range, dayW: dayW, totalW: totalW)
+                        ForEach(Array(visibleRows.enumerated()), id: \.element.0) { rowIdx, tuple in
+                            let (nodeID, metrics, _) = tuple
+                            taskBarRow(nodeID: nodeID, metrics: metrics, rowIdx: rowIdx, range: range, dayW: dayW)
+                        }
+                    }
+                    .frame(width: totalW, height: totalH, alignment: .topLeading)
+                }
+                .background(Color(nsColor: .underPageBackgroundColor))
+            }
+        }
     }
 
     // MARK: - Top Toolbar & KPI Strip
@@ -247,12 +281,10 @@ struct GanttChartView: View {
 
             Divider()
 
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 0) {
-                    ForEach(visibleRows, id: \.0) { nodeID, metrics, depth in
-                        taskOutlineRow(nodeID: nodeID, metrics: metrics, depth: depth)
-                        Divider().opacity(0.4)
-                    }
+            LazyVStack(spacing: 0) {
+                ForEach(visibleRows, id: \.0) { nodeID, metrics, depth in
+                    taskOutlineRow(nodeID: nodeID, metrics: metrics, depth: depth)
+                    Divider().opacity(0.4)
                 }
             }
         }
@@ -328,45 +360,12 @@ struct GanttChartView: View {
         }
     }
 
-    // MARK: - Right Interactive Timeline
-
-    private var rightTimelineArea: some View {
-        let range = dateRange
-        let dayW = zoomScale.dayWidth
-        let totalW = max(600, CGFloat(range.totalDays) * dayW)
-        let totalH = headerHeight + CGFloat(visibleRows.count) * rowHeight + 40
-        let rowIndexByID = Dictionary(uniqueKeysWithValues: visibleRows.enumerated().map { ($0.element.0, $0.offset) })
-
-        return ScrollView([.horizontal, .vertical], showsIndicators: true) {
-            ZStack(alignment: .topLeading) {
-                // Background gridlines, weekend shading & Today line
-                timelineGrid(range: range, dayW: dayW, totalW: totalW, totalH: totalH)
-
-                // Dependency connectors drawn behind task bars
-                dependencyLayer(range: range, dayW: dayW, rowIndexByID: rowIndexByID)
-
-                // Header row (Months + Day/Week ticks)
-                timelineHeader(range: range, dayW: dayW, totalW: totalW)
-
-                // Task bars, Roll-up summary brackets & Milestone diamonds
-                ForEach(Array(visibleRows.enumerated()), id: \.element.0) { rowIdx, tuple in
-                    let (nodeID, metrics, _) = tuple
-                    taskBarRow(nodeID: nodeID, metrics: metrics, rowIdx: rowIdx, range: range, dayW: dayW)
-                }
-            }
-            .frame(width: totalW, height: totalH, alignment: .topLeading)
-        }
-        .background(Color(nsColor: .underPageBackgroundColor))
-    }
+    // MARK: - Right Interactive Timeline Header
 
     private func timelineHeader(range: (start: Date, totalDays: Int), dayW: CGFloat, totalW: CGFloat) -> some View {
         let cal = Calendar.current
-        let monthFmt: DateFormatter = {
-            let df = DateFormatter(); df.dateFormat = "MMM yyyy"; return df
-        }()
-        let dayFmt: DateFormatter = {
-            let df = DateFormatter(); df.dateFormat = "d"; return df
-        }()
+        let monthFmt = Self.monthFormatter
+        let dayFmt = Self.dayFormatter
 
         // Group contiguous days by month
         var months: [(title: String, startIdx: Int, count: Int)] = []
@@ -402,7 +401,7 @@ struct GanttChartView: View {
                     let showLabel: Bool = {
                         switch zoomScale {
                         case .day: return true
-                        case .week: return cal.component(.weekday, from: d) == 2 || i == 0
+                        case .week: return cal.component(.weekday, from: d) == cal.firstWeekday || i == 0
                         case .month: return cal.component(.day, from: d) == 1
                         }
                     }()
@@ -599,8 +598,8 @@ struct GanttChartView: View {
 
                     Text(nodeTitle)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.28), radius: 1, y: 0.5)
+                        .foregroundStyle(metrics.effectiveProgress >= 55 ? Color.white : Color.primary)
+                        .shadow(color: metrics.effectiveProgress >= 55 ? .black.opacity(0.28) : .clear, radius: 1, y: 0.5)
                         .lineLimit(1)
                         .padding(.horizontal, 6)
                         .frame(maxWidth: barW - 10, alignment: .leading)
@@ -661,7 +660,7 @@ struct GanttChartView: View {
 private extension View {
     func cursorOnHover(_ cursor: NSCursor) -> some View {
         self.onHover { inside in
-            if inside { cursor.push() } else { NSCursor.pop() }
+            if inside { cursor.set() } else { NSCursor.arrow.set() }
         }
     }
 }

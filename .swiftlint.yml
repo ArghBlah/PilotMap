@@ -1,0 +1,32 @@
+disabled_rules:
+  - line_length
+  - file_length
+  - type_body_length
+  - function_body_length
+  - cyclomatic_complexity
+  - identifier_name
+  - trailing_comma
+  - nesting
+  - multiple_closures_with_trailing_closure
+
+opt_in_rules:
+  - force_unwrapping
+  - empty_count
+  - implicitly_unwrapped_optional
+
+included:
+  - PilotMapCore
+  - PilotMap
+  - PilotMapMobile
+  - PilotMapShareExtension
+
+excluded:
+  - Builds
+  - .build
+  - PilotMap.xcodeproj
+  - PilotMapTests
+
+force_cast: error
+force_unwrapping: warning
+empty_count: warning
+implicitly_unwrapped_optional: warning

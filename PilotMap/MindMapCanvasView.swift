@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+@preconcurrency import Quartz
 import QuickLookUI
 import PilotMapCore
 
@@ -74,8 +75,8 @@ final class MindMapCanvasNSView: NSView {
     private var preMarqueeSelection: Set<UUID>? = nil
 
     private var trackingArea: NSTrackingArea?
-    private var thumbnailObserver: NSObjectProtocol?
-    private var volumeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var thumbnailObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var volumeObserver: NSObjectProtocol?
     private var quickLookPreviewURL: URL?
 
     override var isFlipped: Bool { true }
@@ -101,14 +102,18 @@ final class MindMapCanvasNSView: NSView {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.needsDisplay = true
+            MainActor.assumeIsolated {
+                self?.needsDisplay = true
+            }
         }
         volumeObserver = NotificationCenter.default.addObserver(
             forName: .pilotMapVolumeStatusDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.needsDisplay = true
+            MainActor.assumeIsolated {
+                self?.needsDisplay = true
+            }
         }
     }
 
@@ -489,7 +494,7 @@ final class MindMapCanvasNSView: NSView {
             let dx = max(0, max(nl.frame.minX - Double(canvasPt.x), Double(canvasPt.x) - nl.frame.maxX))
             let dy = max(0, max(nl.frame.minY - Double(canvasPt.y), Double(canvasPt.y) - nl.frame.maxY))
             let d = hypot(dx, dy)
-            if d < 120 && (best == nil || d < best!.dist) {
+            if d < 120, (best.map { d < $0.dist } ?? true) {
                 best = (nl, d)
             }
         }
@@ -1083,7 +1088,7 @@ final class MindMapCanvasNSView: NSView {
         needsDisplay = true
     }
 
-    // MARK: - Keyboard Handling
+    // MARK: - Keyboard Handling (layout-independent)
 
     override func keyDown(with event: NSEvent) {
         guard let controller, controller.editingNodeID == nil else {
@@ -1091,8 +1096,9 @@ final class MindMapCanvasNSView: NSView {
             return
         }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let chars = event.charactersIgnoringModifiers ?? ""
 
-        if event.keyCode == 49 { // Space
+        if chars == " " {
             if mods.contains(.option) { controller.toggleCollapse(); return }
             if !mods.contains(.command) && !mods.contains(.control) {
                 if controller.selectedTopicItem != nil {
@@ -1106,19 +1112,94 @@ final class MindMapCanvasNSView: NSView {
             }
         }
 
-        switch event.keyCode {
-        case 48: controller.addChild(beginEdit: true)
-        case 36, 76: controller.addSibling(beginEdit: true)
-        case 120: controller.beginEditing()
-        case 51, 117: controller.deleteSelected()
-        case 53: controller.clearExtraSelection()
-        case 123: controller.navigate(.left)
-        case 124: controller.navigate(.right)
-        case 125: controller.navigate(.down)
-        case 126: controller.navigate(.up)
-        case 44: controller.toggleCollapse()
-        default: super.keyDown(with: event)
+        if let scalar = chars.unicodeScalars.first {
+            switch Int(scalar.value) {
+            case 9: // Tab
+                controller.addChild(beginEdit: true)
+            case 13, 3: // Return / Enter
+                controller.addSibling(beginEdit: true)
+            case NSF2FunctionKey:
+                controller.beginEditing()
+            case 127, 8, NSDeleteFunctionKey: // Backspace / Delete
+                controller.deleteSelected()
+            case 27: // Escape
+                controller.clearExtraSelection()
+            case NSLeftArrowFunctionKey:
+                controller.navigate(.left)
+            case NSRightArrowFunctionKey:
+                controller.navigate(.right)
+            case NSDownArrowFunctionKey:
+                controller.navigate(.down)
+            case NSUpArrowFunctionKey:
+                controller.navigate(.up)
+            case 47: // "/"
+                controller.toggleCollapse()
+            default:
+                super.keyDown(with: event)
+            }
+        } else {
+            super.keyDown(with: event)
         }
+    }
+
+    // MARK: - VoiceOver / Accessibility Support
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+
+    override func accessibilityLabel() -> String? {
+        controller?.map.title ?? "Mind Map Canvas"
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard let controller else { return nil }
+        let viewVisible = bounds
+        var elements: [CanvasNodeAccessibilityElement] = []
+        elements.reserveCapacity(min(layoutResult.orderedNodes.count, 120))
+        for nl in layoutResult.orderedNodes {
+            guard let node = controller.map.nodes[nl.id] else { continue }
+            let viewRect = CGRect(
+                x: CGFloat(nl.frame.x) * zoom + pan.x + bounds.width / 2,
+                y: CGFloat(nl.frame.y) * zoom + pan.y + bounds.height / 2,
+                width: CGFloat(nl.frame.width) * zoom,
+                height: CGFloat(nl.frame.height) * zoom
+            )
+            if !viewRect.intersects(viewVisible) { continue }
+            let elem = CanvasNodeAccessibilityElement(
+                parent: self,
+                onPress: { [weak self, weak controller] in
+                    Task { @MainActor in
+                        controller?.select(nl.id)
+                        self?.needsDisplay = true
+                    }
+                }
+            )
+            elem.setAccessibilityRole(.button)
+            var parts = [node.title]
+            if let task = node.task {
+                parts.append(task.isDone ? "completed task" : "task")
+            }
+            if !(node.notesMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+                parts.append("has notes")
+            }
+            if !node.attachments.isEmpty {
+                let n = node.attachments.count
+                parts.append("\(n) \(n == 1 ? "file" : "files")")
+            }
+            if !node.emails.isEmpty {
+                let n = node.emails.count
+                parts.append("\(n) \(n == 1 ? "email" : "emails")")
+            }
+            elem.setAccessibilityLabel(parts.joined(separator: ", "))
+            elem.setAccessibilitySelected(controller.selectedIDs.contains(nl.id))
+            let winRect = convert(viewRect, to: nil)
+            let screenRect = window?.convertToScreen(winRect) ?? winRect
+            elem.setAccessibilityFrame(screenRect)
+            elements.append(elem)
+            if elements.count >= 250 { break }
+        }
+        return elements
     }
 
     // MARK: - Context Menu
@@ -1300,22 +1381,41 @@ final class MindMapCanvasNSView: NSView {
     }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = self
-        panel.delegate = self
+        MainActor.assumeIsolated {
+            panel.dataSource = self
+            panel.delegate = self
+        }
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = nil
-        panel.delegate = nil
+        MainActor.assumeIsolated {
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
     }
 }
 
-extension MindMapCanvasNSView: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+extension MindMapCanvasNSView: @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
         quickLookPreviewURL != nil ? 1 : 0
     }
 
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
         quickLookPreviewURL as NSURL?
+    }
+}
+
+private final class CanvasNodeAccessibilityElement: NSAccessibilityElement, @unchecked Sendable {
+    private let onPress: @Sendable () -> Void
+
+    init(parent: MindMapCanvasNSView, onPress: @escaping @Sendable () -> Void) {
+        self.onPress = onPress
+        super.init()
+        setAccessibilityParent(parent)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress()
+        return true
     }
 }

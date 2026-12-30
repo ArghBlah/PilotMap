@@ -4,6 +4,37 @@ import PilotMapCore
 
 // MARK: - 8.8 Global Quick Capture / Menu Bar Clipper
 
+enum QuickCaptureTopicLoader {
+    static func loadTargetTopics(
+        for url: URL?,
+        activeURL: URL?,
+        activeMap: MindMapData
+    ) async -> [DropdownOption<UUID>] {
+        guard let url else { return [] }
+        let isCurrent = url.standardizedFileURL == activeURL?.standardizedFileURL
+        let loadedMap: MindMapData?
+        if isCurrent {
+            loadedMap = activeMap
+        } else {
+            loadedMap = await Task.detached(priority: .userInitiated) {
+                try? MapPackageStore.load(from: url)
+            }.value
+        }
+        guard let map = loadedMap else { return [] }
+        var list: [DropdownOption<UUID>] = []
+        var visited = Set<UUID>()
+        func walk(_ id: UUID, depth: Int) {
+            guard !visited.contains(id), let n = map.nodes[id], !n.isCallout, !n.isSummary else { return }
+            visited.insert(id)
+            let prefix = depth == 0 ? "" : String(repeating: "  ", count: min(depth, 4)) + "↳ "
+            list.append(DropdownOption(id, title: prefix + n.title))
+            for cid in n.childIDs { walk(cid, depth: depth + 1) }
+        }
+        walk(map.rootID, depth: 0)
+        return list
+    }
+}
+
 struct QuickCapturePopoverView: View {
     @Bindable var library: LibraryManager
     let isSheet: Bool
@@ -16,32 +47,11 @@ struct QuickCapturePopoverView: View {
     @State private var asTask: Bool = false
     @State private var selectedMapURL: URL?
     @State private var selectedParentID: UUID?
+    @State private var targetTopics: [DropdownOption<UUID>] = []
     @State private var statusMessage: String?
 
     private var activeMapURL: URL? {
         selectedMapURL ?? library.activeURL ?? library.entries.first?.url
-    }
-
-    private var targetTopics: [DropdownOption<UUID>] {
-        guard let url = activeMapURL else { return [] }
-        let m: MindMapData?
-        if url.standardizedFileURL == library.activeURL?.standardizedFileURL {
-            m = library.document.map
-        } else {
-            m = try? MapPackageStore.load(from: url)
-        }
-        guard let map = m else { return [] }
-        var list: [DropdownOption<UUID>] = []
-        var visited = Set<UUID>()
-        func walk(_ id: UUID, depth: Int) {
-            guard !visited.contains(id), let n = map.nodes[id], !n.isCallout, !n.isSummary else { return }
-            visited.insert(id)
-            let prefix = depth == 0 ? "" : String(repeating: "  ", count: min(depth, 4)) + "↳ "
-            list.append(DropdownOption(id, title: prefix + n.title))
-            for cid in n.childIDs { walk(cid, depth: depth + 1) }
-        }
-        walk(map.rootID, depth: 0)
-        return list
     }
 
     var body: some View {
@@ -120,7 +130,7 @@ struct QuickCapturePopoverView: View {
                     if !NSApp.windows.contains(where: { $0.canBecomeMain && $0.isVisible }) {
                         openWindow(id: "main")
                     }
-                    NSApp.activate(ignoringOtherApps: true)
+                    NSApp.activate()
                     if let win = NSApp.windows.first(where: { $0.canBecomeMain }) {
                         win.makeKeyAndOrderFront(nil)
                     }
@@ -140,7 +150,7 @@ struct QuickCapturePopoverView: View {
             if !isSheet {
                 Divider()
                 HStack {
-                    Text("PilotMap v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.2")")
+                    Text("PilotMap v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.0")")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                     Spacer()
@@ -164,7 +174,26 @@ struct QuickCapturePopoverView: View {
                 selectedMapURL = library.activeURL ?? library.entries.first?.url
             }
             if selectedParentID == nil {
-                selectedParentID = library.document.primarySelectedID ?? targetTopics.first?.value
+                selectedParentID = library.document.primarySelectedID
+            }
+        }
+        .task(id: activeMapURL) {
+            let topics = await QuickCaptureTopicLoader.loadTargetTopics(
+                for: activeMapURL,
+                activeURL: library.activeURL,
+                activeMap: library.document.map
+            )
+            guard !Task.isCancelled else { return }
+            targetTopics = topics
+            if let current = selectedParentID, topics.contains(where: { $0.value == current }) {
+                return
+            }
+            if activeMapURL?.standardizedFileURL == library.activeURL?.standardizedFileURL,
+               let primary = library.document.primarySelectedID,
+               topics.contains(where: { $0.value == primary }) {
+                selectedParentID = primary
+            } else {
+                selectedParentID = topics.first?.value
             }
         }
     }
@@ -220,34 +249,13 @@ struct IncomingEmailCaptureSheet: View {
 
     @State private var selectedMapURL: URL?
     @State private var selectedParentID: UUID?
+    @State private var targetTopics: [DropdownOption<UUID>] = []
     @State private var createNewSubtopic: Bool = true
     @State private var isWorking: Bool = false
     @State private var errorMessage: String?
 
     private var activeMapURL: URL? {
         selectedMapURL ?? library.activeURL ?? library.entries.first?.url
-    }
-
-    private var targetTopics: [DropdownOption<UUID>] {
-        guard let url = activeMapURL else { return [] }
-        let m: MindMapData?
-        if url.standardizedFileURL == library.activeURL?.standardizedFileURL {
-            m = library.document.map
-        } else {
-            m = try? MapPackageStore.load(from: url)
-        }
-        guard let map = m else { return [] }
-        var list: [DropdownOption<UUID>] = []
-        var visited = Set<UUID>()
-        func walk(_ id: UUID, depth: Int) {
-            guard !visited.contains(id), let n = map.nodes[id], !n.isCallout, !n.isSummary else { return }
-            visited.insert(id)
-            let prefix = depth == 0 ? "" : String(repeating: "  ", count: min(depth, 4)) + "↳ "
-            list.append(DropdownOption(id, title: prefix + n.title))
-            for cid in n.childIDs { walk(cid, depth: depth + 1) }
-        }
-        walk(map.rootID, depth: 0)
-        return list
     }
 
     var body: some View {
@@ -331,7 +339,26 @@ struct IncomingEmailCaptureSheet: View {
         .frame(width: 440)
         .onAppear {
             selectedMapURL = library.activeURL ?? library.entries.first?.url
-            selectedParentID = library.document.primarySelectedID ?? targetTopics.first?.value
+            selectedParentID = library.document.primarySelectedID
+        }
+        .task(id: activeMapURL) {
+            let topics = await QuickCaptureTopicLoader.loadTargetTopics(
+                for: activeMapURL,
+                activeURL: library.activeURL,
+                activeMap: library.document.map
+            )
+            guard !Task.isCancelled else { return }
+            targetTopics = topics
+            if let current = selectedParentID, topics.contains(where: { $0.value == current }) {
+                return
+            }
+            if activeMapURL?.standardizedFileURL == library.activeURL?.standardizedFileURL,
+               let primary = library.document.primarySelectedID,
+               topics.contains(where: { $0.value == primary }) {
+                selectedParentID = primary
+            } else {
+                selectedParentID = topics.first?.value
+            }
         }
     }
 

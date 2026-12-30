@@ -75,7 +75,7 @@ public enum HTML5Exporter {
 
         let jsonData = (try? JSONEncoder().encode(topics)) ?? Data("[]".utf8)
         let jsonString = String(data: jsonData, encoding: .utf8) ?? "[]"
-        let safeJSON = jsonString.replacingOccurrences(of: "</script", with: "<\\/script")
+        let safeJSON = jsonString.replacingOccurrences(of: "</script", with: "<\\/script", options: .caseInsensitive)
         let titleEsc = OutlineExporter.escapeXML(map.title)
         let bg = theme.isDarkAppearance ? "#0F172A" : "#F8FAFC"
         let barBg = theme.isDarkAppearance ? "#1E293B" : "#FFFFFF"
@@ -152,12 +152,16 @@ public enum HTML5Exporter {
           tx = (r.width - sw * scale) / 2; ty = (r.height - sh * scale) / 2;
           apply();
         }
+        function isSafeURL(u) {
+          const s = String(u || '').trim().toLowerCase();
+          return s.startsWith('https://') || s.startsWith('http://') || s.startsWith('mailto:');
+        }
         function showDetails(t) {
           let html = `<h2>${escapeHtml(t.title)}</h2>`;
           if (t.task) html += `<div class="muted">${escapeHtml(t.task)}${t.cost ? ' · ' + escapeHtml(t.cost) : ''}</div>`;
           if (t.tags.length) html += '<div style="margin:6px 0">' + t.tags.map(g => `<span class="badge">${escapeHtml(g)}</span>`).join('') + '</div>';
           if (t.props.length) html += '<div style="margin:8px 0">' + t.props.map(([k,v]) => `<div class="prop-row"><span class="muted">${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`).join('') + '</div>';
-          if (t.links.length) html += '<div style="margin:8px 0">' + t.links.map(([l,u]) => `<div><a href="${escapeHtml(u)}" target="_blank" rel="noopener">${escapeHtml(l || u)}</a></div>`).join('') + '</div>';
+          if (t.links.length) html += '<div style="margin:8px 0">' + t.links.map(([l,u]) => isSafeURL(u) ? `<div><a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l || u)}</a></div>` : `<div class="muted">${escapeHtml(l || u)}</div>`).join('') + '</div>';
           if (t.notes) html += `<div class="notes">${escapeHtml(t.notes)}</div>`;
           detailsEl.innerHTML = html;
         }

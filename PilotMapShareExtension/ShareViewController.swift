@@ -14,8 +14,7 @@ final class ShareViewController: UIViewController {
                 self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             },
             onCancel: { [weak self] in
-                let err = NSError(domain: "com.ErikSebellinRoss.PilotMap.Share", code: 0, userInfo: [NSLocalizedDescriptionKey: "Cancelled"])
-                self?.extensionContext?.cancelRequest(withError: err)
+                self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
             }
         )
         let host = UIHostingController(rootView: rootView)
@@ -44,7 +43,7 @@ struct ShareCaptureView: View {
     @State private var asTask: Bool = false
     @State private var maps: [LibraryMapEntry] = []
     @State private var selectedMapID: UUID?
-    @State private var attachmentData: Data?
+    @State private var stagedAttachmentRelativePath: String?
     @State private var attachmentFileName: String?
     @State private var attachmentIsImage: Bool = false
     @State private var errorMessage: String?
@@ -99,7 +98,10 @@ struct ShareCaptureView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    Button("Cancel") {
+                        cleanupStagedAttachmentIfNeeded()
+                        onCancel()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveItem() }
@@ -114,6 +116,56 @@ struct ShareCaptureView: View {
         }
     }
 
+    private func stageFile(from sourceURL: URL, fileName: String, isImage: Bool) {
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { sourceURL.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let attachmentsDir = MapPackageStore.shareInboxAttachmentsURL(in: libraryURL)
+            try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
+            let safeName = MapPackageStore.sanitizeFileName(fileName)
+            let destFileName = "\(UUID().uuidString)-\(safeName)"
+            let destURL = attachmentsDir.appendingPathComponent(destFileName)
+            if FileManager.default.fileExists(atPath: destURL.path) {
+                try FileManager.default.removeItem(at: destURL)
+            }
+            try FileManager.default.copyItem(at: sourceURL, to: destURL)
+            stagedAttachmentRelativePath = "attachments/\(destFileName)"
+            attachmentFileName = safeName
+            attachmentIsImage = isImage
+        } catch {
+            errorMessage = "Could not attach file: \(error.localizedDescription)"
+            PilotMapLog.shareExtension.error("Failed staging file: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func stageData(_ data: Data, fileName: String, isImage: Bool) {
+        do {
+            let attachmentsDir = MapPackageStore.shareInboxAttachmentsURL(in: libraryURL)
+            try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
+            let safeName = MapPackageStore.sanitizeFileName(fileName)
+            let destFileName = "\(UUID().uuidString)-\(safeName)"
+            let destURL = attachmentsDir.appendingPathComponent(destFileName)
+            try data.write(to: destURL, options: .atomic)
+            stagedAttachmentRelativePath = "attachments/\(destFileName)"
+            attachmentFileName = safeName
+            attachmentIsImage = isImage
+        } catch {
+            errorMessage = "Could not attach data: \(error.localizedDescription)"
+            PilotMapLog.shareExtension.error("Failed staging data: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func cleanupStagedAttachmentIfNeeded() {
+        guard let rel = stagedAttachmentRelativePath,
+              let url = try? MapPackageStore.safeSubpathURL(relativePath: rel, inside: MapPackageStore.shareInboxURL(in: libraryURL)) else {
+            return
+        }
+        try? FileManager.default.removeItem(at: url)
+        stagedAttachmentRelativePath = nil
+    }
+
     private func extractSharedContent() async {
         guard let items = extensionContext?.inputItems as? [NSExtensionItem] else { return }
         for item in items {
@@ -122,8 +174,25 @@ struct ShareCaptureView: View {
             }
             guard let providers = item.attachments else { continue }
             for provider in providers {
-                if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                    if let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL {
+                // Check fileURL and image BEFORE url (because UTType.fileURL conforms to UTType.url!)
+                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                    if let loaded = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier) {
+                        if let imgURL = loaded as? URL {
+                            stageFile(from: imgURL, fileName: imgURL.lastPathComponent, isImage: true)
+                        } else if let uiImage = loaded as? UIImage, let data = uiImage.jpegData(compressionQuality: 0.85) {
+                            stageData(data, fileName: "shared-image.jpg", isImage: true)
+                        } else if let data = loaded as? Data {
+                            stageData(data, fileName: "shared-image.jpg", isImage: true)
+                        }
+                        if title.isEmpty { title = "Shared Image" }
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    if let fileURL = try? await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? URL {
+                        stageFile(from: fileURL, fileName: fileURL.lastPathComponent, isImage: false)
+                        if title.isEmpty { title = fileURL.deletingPathExtension().lastPathComponent }
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                    if let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, !url.isFileURL {
                         linkURL = url.absoluteString
                         if title.isEmpty { title = url.host ?? url.lastPathComponent }
                     }
@@ -139,27 +208,6 @@ struct ShareCaptureView: View {
                             notes = text
                         }
                     }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    if let loaded = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier) {
-                        if let imgURL = loaded as? URL, let data = try? Data(contentsOf: imgURL) {
-                            attachmentData = data
-                            attachmentFileName = imgURL.lastPathComponent
-                            attachmentIsImage = true
-                        } else if let uiImage = loaded as? UIImage, let data = uiImage.jpegData(compressionQuality: 0.85) {
-                            attachmentData = data
-                            attachmentFileName = "shared-image.jpg"
-                            attachmentIsImage = true
-                        }
-                        if title.isEmpty { title = "Shared Image" }
-                    }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    if let fileURL = try? await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? URL,
-                       let data = try? Data(contentsOf: fileURL) {
-                        attachmentData = data
-                        attachmentFileName = fileURL.lastPathComponent
-                        attachmentIsImage = false
-                        if title.isEmpty { title = fileURL.deletingPathExtension().lastPathComponent }
-                    }
                 }
             }
         }
@@ -173,16 +221,17 @@ struct ShareCaptureView: View {
             asTask: asTask,
             targetMapID: selectedMapID,
             attachmentFileName: attachmentFileName,
-            attachmentBase64: attachmentData?.base64EncodedString(),
+            stagedAttachmentRelativePath: stagedAttachmentRelativePath,
             isImage: attachmentIsImage
         )
         do {
+            // Only enqueue here; PilotMapMobile ingests safely on launch/foreground under NSFileCoordinator
             _ = try MapPackageStore.enqueueShareCapture(item, in: libraryURL)
-            // Try immediate ingestion so it's in the package even before opening PilotMapMobile
-            _ = MapPackageStore.ingestPendingShareCaptures(in: libraryURL)
+            stagedAttachmentRelativePath = nil
             onFinish()
         } catch {
             errorMessage = error.localizedDescription
+            PilotMapLog.shareExtension.error("Failed enqueuing share capture: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

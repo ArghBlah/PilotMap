@@ -6,17 +6,13 @@ struct GlobalSearchSheet: View {
     @Bindable var library: LibraryManager
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
+    @State private var hits: [SearchHit] = []
+    @State private var isSearching: Bool = false
     @FocusState private var searchFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
-    private var hits: [SearchHit] {
-        GlobalSearchEngine.search(
-            query: query,
-            activeMap: controller.map,
-            activeURL: library.activeURL,
-            libraryEntries: library.entries,
-            currentMapOnly: controller.searchCurrentMapOnly
-        )
+    private var searchTaskKey: String {
+        "\(query)|\(controller.searchCurrentMapOnly)|\(controller.map.id.uuidString)|\(library.entries.count)"
     }
 
     var body: some View {
@@ -52,6 +48,9 @@ struct GlobalSearchSheet: View {
                     description: Text("Type to find any topic title, note, link, boundary label, or relationship.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if isSearching && hits.isEmpty {
+                ProgressView("Searching…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if hits.isEmpty {
                 ContentUnavailableView("No Matches", systemImage: "magnifyingglass", description: Text("Nothing matched “\(query)”."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,9 +103,38 @@ struct GlobalSearchSheet: View {
                 }
             }
         }
-        .frame(width: 600, height: 420)
+        .frame(minWidth: 540, idealWidth: 620, minHeight: 360, idealHeight: 440)
         .onAppear { searchFocused = true }
         .onChange(of: query) { _, _ in selectedIndex = 0 }
+        .task(id: searchTaskKey) {
+            let trimmed = query.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else {
+                hits = []
+                isSearching = false
+                return
+            }
+            isSearching = true
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let q = query
+            let activeMap = controller.map
+            let activeURL = library.activeURL
+            let entries = library.entries
+            let currentOnly = controller.searchCurrentMapOnly
+            let results = await Task.detached(priority: .userInitiated) {
+                GlobalSearchEngine.search(
+                    query: q,
+                    activeMap: activeMap,
+                    activeURL: activeURL,
+                    libraryEntries: entries,
+                    currentMapOnly: currentOnly
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            hits = results
+            if selectedIndex >= results.count { selectedIndex = max(0, results.count - 1) }
+            isSearching = false
+        }
         .onKeyPress(.downArrow) {
             if selectedIndex < hits.count - 1 { selectedIndex += 1 }
             return .handled

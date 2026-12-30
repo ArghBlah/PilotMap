@@ -2193,24 +2193,25 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
 
         if let getStarted = map.addChild(to: map.rootID, title: "Getting Started", preferredSide: .right) {
             map.toggleIcon("idea", on: [getStarted])
-            let t1 = map.addChild(to: getStarted, title: "Press Tab to add a subtopic")!
-            map.setNotes("Quickly build deep branches with **Tab** and siblings with **Return**.", on: t1)
+            if let t1 = map.addChild(to: getStarted, title: "Press Tab to add a subtopic") {
+                map.setNotes("Quickly build deep branches with **Tab** and siblings with **Return**.", on: t1)
+            }
             map.addChild(to: getStarted, title: "Press Return to add a sibling")
             map.addChild(to: getStarted, title: "Mousewheel zooms toward pointer")
         }
 
         if let organize = map.addChild(to: map.rootID, title: "Organize Fast", preferredSide: .right) {
-            let tDrag = map.addChild(to: organize, title: "Drag topics onto another to reparent")!
+            let tDrag = map.addChild(to: organize, title: "Drag topics onto another to reparent")
             map.addChild(to: organize, title: "Drag empty space to multi-select")
-            map.addChild(to: organize, title: "Switch to Split or Outline view")
+            map.addChild(to: organize, title: "Switch to Split, Outline, or Gantt view")
             map.toggleBoundary(on: organize, label: "Workflow Tips", shape: .roundedBox)
-            if let firstIdea = map.nodes[map.rootID]?.childIDs.first {
+            if let firstIdea = map.nodes[map.rootID]?.childIDs.first, let tDrag {
                 map.addRelationship(from: firstIdea, to: tDrag, label: "Try next")
             }
         }
 
         if let layouts = map.addChild(to: map.rootID, title: "Layouts & Navigation", preferredSide: .left) {
-            map.addChild(to: layouts, title: "Radial, Logic Left/Right & Org Chart")
+            map.addChild(to: layouts, title: "11 layouts incl. Timeline, Flowchart & Venn")
             map.addChild(to: layouts, title: "Hold both mouse buttons to pan")
             if let more = map.addChild(to: layouts, title: "Collapsed example branch") {
                 map.addChild(to: more, title: "Click the badge to expand me!")
@@ -2219,12 +2220,12 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
             }
         }
 
-        if let roadmap = map.addChild(to: map.rootID, title: "Coming Next", preferredSide: .left) {
-            let m2 = map.addChild(to: roadmap, title: "M2: Themes, Notes, Icons & Export")!
-            map.setTask(TaskInfo(isDone: true, priority: 1, progress: 100), on: [m2])
-            let m3 = map.addChild(to: roadmap, title: "M3: Documents, Previews & Editing")!
-            map.setTask(TaskInfo(isDone: false, priority: 1, progress: 0), on: [m3])
-            map.addChild(to: roadmap, title: "M4: PilotMail Emails, To-Dos & Calendar")
+        if let roadmap = map.addChild(to: map.rootID, title: "Explore More", preferredSide: .left) {
+            if let f1 = map.addChild(to: roadmap, title: "Themes, Notes, Properties & SmartRules") {
+                map.setTask(TaskInfo(isDone: false, priority: 2, progress: 0), on: [f1])
+            }
+            map.addChild(to: roadmap, title: "Link Documents, Drives & PilotMail")
+            map.addChild(to: roadmap, title: "Sync with Dropbox & PilotMap for iPhone")
         }
 
         map.modifiedAt = Date()

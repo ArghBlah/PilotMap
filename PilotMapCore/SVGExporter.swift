@@ -230,9 +230,7 @@ public enum SVGExporter {
     }
 
     private static func escapeText(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
+        OutlineExporter.escapeXML(s)
     }
 
     private static func escapeAttr(_ s: String) -> String {

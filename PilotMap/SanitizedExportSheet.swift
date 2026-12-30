@@ -23,18 +23,14 @@ struct SanitizedExportSheet: View {
     @State private var format: SanitizedExportFormat = .html5
     @State private var privateTagsText: String = "#private, #confidential"
     @State private var errorMessage: String?
+    @State private var previewResult: (map: MindMapData, summary: SanitizeSummary)?
 
-    private var previewResult: (map: MindMapData, summary: SanitizeSummary) {
-        var opts = options
-        opts.privateTags = privateTagsText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        return MapSanitizer.sanitize(controller.map, options: opts)
+    private var previewTaskKey: String {
+        "\(options)|\(privateTagsText)|\(controller.map.modifiedAt.timeIntervalSince1970)"
     }
 
     var body: some View {
-        let preview = previewResult
+        let preview = previewResult ?? (map: controller.map, summary: SanitizeSummary())
         VStack(spacing: 0) {
             HStack {
                 Image(systemName: "shield.lefthalf.filled")
@@ -121,7 +117,7 @@ struct SanitizedExportSheet: View {
             Divider()
 
             HStack {
-                Text("Exports \(preview.map.nodes.count) of \(controller.map.nodes.count) topics")
+                Text("Exports \(preview.map.nodes.count) of \(controller.map.nodes.count) \(controller.map.nodes.count == 1 ? "topic" : "topics")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -135,7 +131,22 @@ struct SanitizedExportSheet: View {
             .padding(.vertical, 12)
             .background(.bar)
         }
-        .frame(width: 540, height: 530)
+        .frame(minWidth: 480, idealWidth: 540, minHeight: 460, idealHeight: 540)
+        .task(id: previewTaskKey) {
+            let sourceMap = controller.map
+            let opts = options
+            let tags = privateTagsText
+            let result = await Task.detached(priority: .userInitiated) {
+                var resolved = opts
+                resolved.privateTags = tags
+                    .split(separator: ",")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                return MapSanitizer.sanitize(sourceMap, options: resolved)
+            }.value
+            guard !Task.isCancelled else { return }
+            previewResult = result
+        }
     }
 
     private func summaryPill(_ label: String, _ count: Int) -> some View {

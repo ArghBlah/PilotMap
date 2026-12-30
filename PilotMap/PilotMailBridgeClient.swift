@@ -89,10 +89,31 @@ final class PilotMailBridgeClient {
     var cachedTodos: [PilotMailTodoDTO] = []
     var cachedEvents: [PilotMailCalEventDTO] = []
 
-    var onBridgeDidChange: (() -> Void)?
+    private var bridgeChangeObservers: [UUID: () -> Void] = [:]
+
+    func addBridgeChangeObserver(_ handler: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        bridgeChangeObservers[id] = handler
+        return id
+    }
+
+    func removeBridgeChangeObserver(_ id: UUID) {
+        bridgeChangeObservers.removeValue(forKey: id)
+    }
 
     private let session: URLSession
-    private var observer: NSObjectProtocol?
+    private let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+    private let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private var cachedBridgeToken: String?
+    @ObservationIgnored private nonisolated(unsafe) var observer: NSObjectProtocol?
 
     private init() {
         let cfg = URLSessionConfiguration.ephemeral
@@ -105,22 +126,38 @@ final class PilotMailBridgeClient {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.onBridgeDidChange?()
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for handler in self.bridgeChangeObservers.values {
+                    handler()
+                }
             }
         }
     }
 
-    private func makeDecoder() -> JSONDecoder {
-        let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
-        return d
+    deinit {
+        if let observer {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
     }
 
-    private func makeEncoder() -> JSONEncoder {
-        let e = JSONEncoder()
-        e.dateEncodingStrategy = .iso8601
-        return e
+    private func loadBridgeToken(forceReload: Bool = false) -> String? {
+        if !forceReload, let cachedBridgeToken, !cachedBridgeToken.isEmpty {
+            return cachedBridgeToken
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let candidates = [
+            home.appendingPathComponent("Library/Containers/com.ErikSebellinRoss.PilotMail/Data/Library/Application Support/PilotMail/bridge-token.secret"),
+            home.appendingPathComponent("Library/Application Support/PilotMail/bridge-token.secret")
+        ]
+        for url in candidates {
+            if let token = try? String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               !token.isEmpty {
+                cachedBridgeToken = token
+                return token
+            }
+        }
+        return nil
     }
 
     private func request<T: Decodable>(_ method: String = "GET", path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval = 1.5) async throws -> T {
@@ -130,19 +167,31 @@ final class PilotMailBridgeClient {
         if !query.isEmpty { comps.queryItems = query }
         guard let url = comps.url else { throw URLError(.badURL) }
 
-        var req = URLRequest(url: url)
-        req.httpMethod = method
-        req.timeoutInterval = timeout
-        if let body {
-            req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
+        for attempt in 0..<2 {
+            var req = URLRequest(url: url)
+            req.httpMethod = method
+            req.timeoutInterval = timeout
+            if let token = loadBridgeToken(forceReload: attempt == 1) {
+                req.setValue(token, forHTTPHeaderField: "X-PilotMap-Token")
+            }
+            if let body {
+                req.httpBody = body
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
 
-        let (data, response) = try await session.data(for: req)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw URLError(.badServerResponse)
+            let (data, response) = try await session.data(for: req)
+            if let http = response as? HTTPURLResponse {
+                if http.statusCode == 401 && attempt == 0 {
+                    continue
+                }
+                if !(200...299).contains(http.statusCode) {
+                    PilotMapLog.mailBridge.warning("PilotMail bridge returned HTTP \(http.statusCode) for \(path, privacy: .public)")
+                    throw URLError(.badServerResponse)
+                }
+            }
+            return try decoder.decode(T.self, from: data)
         }
-        return try makeDecoder().decode(T.self, from: data)
+        throw URLError(.userAuthenticationRequired)
     }
 
     @discardableResult
@@ -227,7 +276,7 @@ final class PilotMailBridgeClient {
             let clearDueDate: Bool
             let done: Bool?
         }
-        let data = try makeEncoder().encode(Payload(
+        let data = try encoder.encode(Payload(
             id: id, title: title, notes: notes, priority: priority,
             dueDate: dueDate, clearDueDate: clearDueDate, done: done
         ))
@@ -245,7 +294,7 @@ final class PilotMailBridgeClient {
     }
 
     func registerBackLink(_ link: PilotMailBackLinkDTO) async {
-        guard let data = try? makeEncoder().encode(link) else { return }
+        guard let data = try? encoder.encode(link) else { return }
         struct Ok: Decodable { let ok: Bool }
         let _: Ok? = try? await request("POST", path: "/links", body: data, timeout: 2.0)
     }
@@ -277,7 +326,7 @@ final class PilotMailBridgeClient {
             let folderPath: String?
         }
         struct Ok: Decodable { let ok: Bool }
-        guard let data = try? makeEncoder().encode(Payload(
+        guard let data = try? encoder.encode(Payload(
             kind: kind, key: key, messageIDHeader: messageIDHeader,
             title: title, account: account, folderPath: folderPath
         )) else { return false }

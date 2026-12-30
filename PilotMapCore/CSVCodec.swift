@@ -25,7 +25,7 @@ public enum CSVCodec {
                     field.append(ch)
                 }
             } else {
-                if ch == "\"" {
+                if ch == "\"" && field.isEmpty {
                     inQuotes = true
                 } else if ch == "," {
                     row.append(field)

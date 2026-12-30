@@ -958,14 +958,22 @@ public struct LayoutEngine {
                 let origin = fNode.floatingOrigin ?? Point2D(x: 260, y: -180)
                 let fColor = fNode.branchColorIndex ?? 0
 
+                var fHeightCache: [UUID: Double] = [:]
                 func fSubtreeH(_ node: TopicNode, depth: Int) -> Double {
+                    if let cached = fHeightCache[node.id] { return cached }
                     let selfH = nodeSize(node, depth: depth).height
                     let kids = visibleChildren(node)
-                    if kids.isEmpty { return selfH }
-                    let sum = kids.enumerated().reduce(0.0) { acc, pair in
-                        acc + fSubtreeH(pair.element, depth: depth + 1) + (pair.offset < kids.count - 1 ? config.verticalGap : 0)
+                    let result: Double
+                    if kids.isEmpty {
+                        result = selfH
+                    } else {
+                        let sum = kids.enumerated().reduce(0.0) { acc, pair in
+                            acc + fSubtreeH(pair.element, depth: depth + 1) + (pair.offset < kids.count - 1 ? config.verticalGap : 0)
+                        }
+                        result = max(selfH, sum)
                     }
-                    return max(selfH, sum)
+                    fHeightCache[node.id] = result
+                    return result
                 }
 
                 func placeFloating(_ node: TopicNode, depth: Int, anchorX: Double, centerY: Double) {
@@ -1299,7 +1307,7 @@ public struct LayoutEngine {
         map: MindMapData,
         layout: MapLayoutResult
     ) -> UUID? {
-        let goingDown = (map.layout == .orgChartDown)
+        let goingDown = (map.layout == .orgChartDown || map.layout == .flowchart || map.layout == .timelineHorizontal)
         let visibleKids = currentNode.isCollapsed ? [] : currentNode.childIDs.compactMap { layout.nodes[$0] }
         let towardsChildren: NavDirection = goingDown ? .down : .up
         let towardsParent: NavDirection = goingDown ? .up : .down

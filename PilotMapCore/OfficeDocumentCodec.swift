@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - Word (.docx) Models
 
@@ -132,40 +133,73 @@ public enum OfficeDocumentCodec {
     }
 
     #if os(macOS)
-    // MARK: - ZIP Helpers
+    // MARK: - Shared ZIP Utility (avoids >64KB Pipe deadlocks)
 
-    private static func unzip(_ archiveURL: URL, to dirURL: URL) throws {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        proc.arguments = ["-q", "-o", archiveURL.path, "-d", dirURL.path]
-        let errPipe = Pipe()
-        proc.standardError = errPipe
-        proc.standardOutput = Pipe()
-        try proc.run()
-        proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else {
-            let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "unzip exited \(proc.terminationStatus)"
-            throw OfficeCodecError.unzipFailed(err.trimmingCharacters(in: .whitespacesAndNewlines))
+    enum OfficeZipUtility {
+        static func unzip(_ archiveURL: URL, to dirURL: URL) throws {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+            proc.arguments = ["-q", "-o", archiveURL.path, "-d", dirURL.path]
+            try runDrainingPipes(proc, errorBuilder: { OfficeCodecError.unzipFailed($0) })
+        }
+
+        static func zip(directory dirURL: URL, to archiveURL: URL) throws {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: archiveURL.path) {
+                try fm.removeItem(at: archiveURL)
+            }
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            proc.currentDirectoryURL = dirURL
+            proc.arguments = ["-q", "-r", archiveURL.path, "--", "."]
+            try runDrainingPipes(proc, errorBuilder: { OfficeCodecError.zipFailed($0) })
+        }
+
+        private static func runDrainingPipes(_ proc: Process, errorBuilder: (String) -> OfficeCodecError) throws {
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = errPipe
+            try proc.run()
+            let group = DispatchGroup()
+            let errBox = OSAllocatedUnfairLock<Data>(initialState: Data())
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                _ = outPipe.fileHandleForReading.readDataToEndOfFile()
+                group.leave()
+            }
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+                errBox.withLock { $0 = data }
+                group.leave()
+            }
+            group.wait()
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else {
+                let errData = errBox.withLock { $0 }
+                let msg = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "exit code \(proc.terminationStatus)"
+                throw errorBuilder(msg.isEmpty ? "exit code \(proc.terminationStatus)" : msg)
+            }
         }
     }
 
+    private static let safeXMLOptions: XMLNode.Options = [.nodePreserveAll, .nodeLoadExternalEntitiesNever]
+
+    private static func addAttribute(named name: String, value: String, to element: XMLElement) {
+        if let existing = element.attribute(forName: name) {
+            existing.stringValue = value
+        } else if let attr = XMLNode.attribute(withName: name, stringValue: value) as? XMLNode {
+            element.addAttribute(attr)
+        }
+    }
+
+    private static func unzip(_ archiveURL: URL, to dirURL: URL) throws {
+        try OfficeZipUtility.unzip(archiveURL, to: dirURL)
+    }
+
     private static func zip(directory dirURL: URL, to archiveURL: URL) throws {
-        if FileManager.default.fileExists(atPath: archiveURL.path) {
-            try FileManager.default.removeItem(at: archiveURL)
-        }
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        proc.currentDirectoryURL = dirURL
-        proc.arguments = ["-q", "-r", archiveURL.path, "."]
-        let errPipe = Pipe()
-        proc.standardError = errPipe
-        proc.standardOutput = Pipe()
-        try proc.run()
-        proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else {
-            let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "zip exited \(proc.terminationStatus)"
-            throw OfficeCodecError.zipFailed(err.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
+        try OfficeZipUtility.zip(directory: dirURL, to: archiveURL)
     }
 
     private static func makeTempDir(_ prefix: String) throws -> URL {
@@ -220,7 +254,7 @@ public enum OfficeDocumentCodec {
             throw OfficeCodecError.missingPart("word/document.xml")
         }
         let xmlData = try Data(contentsOf: docXMLURL)
-        let xmlDoc = try XMLDocument(data: xmlData, options: [.nodePreserveAll])
+        let xmlDoc = try XMLDocument(data: xmlData, options: safeXMLOptions)
         guard let root = xmlDoc.rootElement() else {
             throw OfficeCodecError.invalidXML("Empty word/document.xml")
         }
@@ -268,7 +302,7 @@ public enum OfficeDocumentCodec {
             throw OfficeCodecError.missingPart("word/document.xml")
         }
         let xmlData = try Data(contentsOf: docXMLURL)
-        let xmlDoc = try XMLDocument(data: xmlData, options: [.nodePreserveAll])
+        let xmlDoc = try XMLDocument(data: xmlData, options: safeXMLOptions)
         guard let root = xmlDoc.rootElement() else {
             throw OfficeCodecError.invalidXML("Empty word/document.xml")
         }
@@ -284,18 +318,14 @@ public enum OfficeDocumentCodec {
 
             if let firstT = tNodes.first {
                 firstT.stringValue = para.text
-                if let existing = firstT.attribute(forName: "xml:space") {
-                    existing.stringValue = "preserve"
-                } else {
-                    firstT.addAttribute(XMLNode.attribute(withName: "xml:space", stringValue: "preserve") as! XMLNode)
-                }
+                addAttribute(named: "xml:space", value: "preserve", to: firstT)
                 for extra in tNodes.dropFirst() {
                     extra.stringValue = ""
                 }
             } else {
                 let rEl = XMLElement(name: "w:r")
                 let tEl = XMLElement(name: "w:t", stringValue: para.text)
-                tEl.addAttribute(XMLNode.attribute(withName: "xml:space", stringValue: "preserve") as! XMLNode)
+                addAttribute(named: "xml:space", value: "preserve", to: tEl)
                 rEl.addChild(tEl)
                 pEl.addChild(rEl)
             }
@@ -314,7 +344,7 @@ public enum OfficeDocumentCodec {
                 let pEl = XMLElement(name: "w:p")
                 let rEl = XMLElement(name: "w:r")
                 let tEl = XMLElement(name: "w:t", stringValue: newText)
-                tEl.addAttribute(XMLNode.attribute(withName: "xml:space", stringValue: "preserve") as! XMLNode)
+                addAttribute(named: "xml:space", value: "preserve", to: tEl)
                 rEl.addChild(tEl)
                 pEl.addChild(rEl)
                 body.insertChild(pEl, at: insertAt)
@@ -342,10 +372,10 @@ public enum OfficeDocumentCodec {
 
         var sheets: [XlsxSheet] = []
         for ref in sheetRefs {
-            let sheetURL = tempDir.appendingPathComponent(ref.path)
+            guard let sheetURL = try? MapPackageStore.safeSubpathURL(relativePath: ref.path, inside: tempDir) else { continue }
             guard FileManager.default.fileExists(atPath: sheetURL.path) else { continue }
             let xmlData = try Data(contentsOf: sheetURL)
-            let xmlDoc = try XMLDocument(data: xmlData, options: [.nodePreserveAll])
+            let xmlDoc = try XMLDocument(data: xmlData, options: safeXMLOptions)
             guard let root = xmlDoc.rootElement() else { continue }
 
             var cells: [String: XlsxCell] = [:]
@@ -420,10 +450,10 @@ public enum OfficeDocumentCodec {
             let modified = sheet.cells.values.filter { $0.isModified }
             guard !modified.isEmpty else { continue }
 
-            let sheetURL = tempDir.appendingPathComponent(sheet.sheetPath)
+            let sheetURL = try MapPackageStore.safeSubpathURL(relativePath: sheet.sheetPath, inside: tempDir)
             guard FileManager.default.fileExists(atPath: sheetURL.path) else { continue }
             let xmlData = try Data(contentsOf: sheetURL)
-            let xmlDoc = try XMLDocument(data: xmlData, options: [.nodePreserveAll])
+            let xmlDoc = try XMLDocument(data: xmlData, options: safeXMLOptions)
             guard let root = xmlDoc.rootElement(),
                   let sheetData = childElements(of: root, localName: "sheetData").first else { continue }
 
@@ -454,7 +484,7 @@ public enum OfficeDocumentCodec {
             }
         }
         let newRow = XMLElement(name: "row")
-        newRow.addAttribute(XMLNode.attribute(withName: "r", stringValue: "\(rowNum)") as! XMLNode)
+        addAttribute(named: "r", value: "\(rowNum)", to: newRow)
         sheetData.insertChild(newRow, at: insertIndex)
         return newRow
     }
@@ -472,7 +502,7 @@ public enum OfficeDocumentCodec {
             }
         }
         let newCell = XMLElement(name: "c")
-        newCell.addAttribute(XMLNode.attribute(withName: "r", stringValue: address.uppercased()) as! XMLNode)
+        addAttribute(named: "r", value: address.uppercased(), to: newCell)
         rowEl.insertChild(newCell, at: insertIndex)
         return newCell
     }
@@ -506,10 +536,10 @@ public enum OfficeDocumentCodec {
             cEl.addChild(vEl)
         } else {
             // Write safely as inlineStr so sharedStrings.xml indices for untouched cells never break!
-            cEl.addAttribute(XMLNode.attribute(withName: "t", stringValue: "inlineStr") as! XMLNode)
+            addAttribute(named: "t", value: "inlineStr", to: cEl)
             let isEl = XMLElement(name: "is")
             let tEl = XMLElement(name: "t", stringValue: cell.displayValue)
-            tEl.addAttribute(XMLNode.attribute(withName: "xml:space", stringValue: "preserve") as! XMLNode)
+            addAttribute(named: "xml:space", value: "preserve", to: tEl)
             isEl.addChild(tEl)
             cEl.addChild(isEl)
         }
@@ -519,7 +549,7 @@ public enum OfficeDocumentCodec {
         let ssURL = dir.appendingPathComponent("xl/sharedStrings.xml")
         guard FileManager.default.fileExists(atPath: ssURL.path),
               let data = try? Data(contentsOf: ssURL),
-              let doc = try? XMLDocument(data: data, options: [.nodePreserveAll]),
+              let doc = try? XMLDocument(data: data, options: safeXMLOptions),
               let root = doc.rootElement() else {
             return []
         }
@@ -539,19 +569,23 @@ public enum OfficeDocumentCodec {
 
         var relTargets: [String: String] = [:]
         if let relData = try? Data(contentsOf: relsURL),
-           let relDoc = try? XMLDocument(data: relData, options: [.nodePreserveAll]),
+           let relDoc = try? XMLDocument(data: relData, options: safeXMLOptions),
            let relRoot = relDoc.rootElement() {
             for rel in childElements(of: relRoot, localName: "Relationship") {
                 if let rid = rel.attribute(forName: "Id")?.stringValue,
                    let target = rel.attribute(forName: "Target")?.stringValue {
                     let clean = target.hasPrefix("/") ? String(target.dropFirst()) : (target.hasPrefix("xl/") ? target : "xl/\(target)")
-                    relTargets[rid] = clean
+                    if (try? MapPackageStore.safeSubpathURL(relativePath: clean, inside: dir)) != nil {
+                        relTargets[rid] = clean
+                    } else {
+                        PilotMapLog.security.warning("Rejected unsafe worksheet target path in xlsx rels")
+                    }
                 }
             }
         }
 
         let wbData = try Data(contentsOf: wbURL)
-        let wbDoc = try XMLDocument(data: wbData, options: [.nodePreserveAll])
+        let wbDoc = try XMLDocument(data: wbData, options: safeXMLOptions)
         guard let wbRoot = wbDoc.rootElement(),
               let sheetsEl = childElements(of: wbRoot, localName: "sheets").first else {
             return []
