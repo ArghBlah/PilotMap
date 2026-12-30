@@ -8,18 +8,29 @@ enum WorkspaceViewMode: String, CaseIterable, Identifiable {
     case map = "Map"
     case split = "Split"
     case outline = "Outline"
+    case iconView = "Icons"
+    case tagView = "Tags"
     var id: String { rawValue }
     var symbolName: String {
         switch self {
         case .map: return "point.3.connected.trianglepath.dotted"
         case .split: return "rectangle.split.2x1"
         case .outline: return "list.bullet.indent"
+        case .iconView: return "square.grid.2x2"
+        case .tagView: return "tag"
         }
     }
 }
 
+enum SidebarMode: String, CaseIterable, Identifiable {
+    case maps = "Maps"
+    case index = "Index"
+    var id: String { rawValue }
+}
+
 enum InspectorTab: String, CaseIterable, Identifiable {
     case style = "Style"
+    case data = "Data"
     case notes = "Notes"
     case files = "Files"
     case task = "Tasks"
@@ -54,6 +65,7 @@ final class MapDocumentController {
     var pendingEditIsNewNode: Bool = false
 
     // Workspace & panels
+    var sidebarMode: SidebarMode = .maps
     var viewMode: WorkspaceViewMode = .map
     var showMiniMap: Bool = true
     var showInspector: Bool = true
@@ -68,6 +80,16 @@ final class MapDocumentController {
     var activeEmailReader: ActiveEmailReader?
     var activeMailFolderBrowser: ActiveMailFolderBrowser?
     var activeTodoEditor: ActiveTodoEditor?
+    var showSmartRulesSheet: Bool = false
+    var showFilterPopover: Bool = false
+
+    // Phase L2 live evaluation state
+    var propertyEvaluation: MapEvaluationResult = .empty
+    var smartRulesResult: SmartRulesResult = .empty
+    var filterMode: MapFilterMode = .fade
+    var filterCriteria: MapFilterCriteria = MapFilterCriteria()
+    var filterEnabled: Bool = false
+    var filterResult: MapFilterResult = .inactive
 
     // Unified selection for inline topic elements (1-click select, double-click / Space open, Delete removes ONLY this item)
     var selectedTopicItem: SelectedTopicItem?
@@ -133,11 +155,27 @@ final class MapDocumentController {
     }
 
     func recomputeLayout() {
+        let eval = FormulaEngine.evaluateAll(map: map)
+        let rules = SmartRulesEngine.evaluate(map: map, evaluation: eval)
+        let filter = MapFilterEngine.evaluate(
+            map: map,
+            criteria: filterCriteria,
+            mode: filterMode,
+            enabled: filterEnabled,
+            evaluation: eval,
+            smartRules: rules
+        )
+        propertyEvaluation = eval
+        smartRulesResult = rules
+        filterResult = filter
         latestLayout = LayoutEngine.computeLayout(
             for: map,
             theme: activeTheme,
             focusRootID: focusedBranchRootID,
-            measure: TopicTextMeasurer.measure
+            hiddenNodeIDs: filter.hiddenIDs,
+            measure: { node, depth in
+                TopicTextMeasurer.measure(node, depth: depth, evaluation: eval, smartRules: rules)
+            }
         )
     }
 
@@ -154,6 +192,9 @@ final class MapDocumentController {
         selectedRelationshipID = nil
         selectedTopicItem = nil
         focusedBranchRootID = nil
+        filterCriteria = MapFilterCriteria()
+        filterEnabled = false
+        filterResult = .inactive
         isConnectingRelationship = false
         relationshipSourceID = nil
         editingNodeID = nil
@@ -700,6 +741,178 @@ final class MapDocumentController {
     func removeTag(_ tag: String, from nodeID: UUID) {
         performMutation(actionName: "Remove Tag") { m in
             m.removeTag(tag, from: [nodeID])
+        }
+    }
+
+    // MARK: - Phase L2: Properties, Roll-Ups, Formulas, SmartRules, Filtering, Icon & Tag Boards
+
+    func addProperty(_ property: TopicProperty, to nodeID: UUID) {
+        performMutation(actionName: "Add Property") { m in
+            m.addProperty(property, to: nodeID)
+        }
+    }
+
+    func updateProperty(_ property: TopicProperty, on nodeID: UUID, actionName: String = "Edit Property") {
+        performMutation(actionName: actionName) { m in
+            m.updateProperty(property, on: nodeID)
+        }
+    }
+
+    func removeProperty(_ propertyID: UUID, from nodeID: UUID) {
+        performMutation(actionName: "Remove Property") { m in
+            m.removeProperty(propertyID, from: nodeID)
+        }
+    }
+
+    func addRollupProperty(
+        name: String,
+        op: PropertyRollupOp,
+        scope: PropertyRollupScope = .directChildren,
+        type: PropertyValueType = .number,
+        to nodeID: UUID
+    ) {
+        let prop = TopicProperty(
+            name: name,
+            type: type,
+            value: "",
+            rollupOp: op,
+            rollupScope: scope,
+            rollupSourceKey: name,
+            currencySymbol: type == .currency ? "$" : nil,
+            showOnTopic: true
+        )
+        performMutation(actionName: "Add Roll-Up") { m in
+            m.addProperty(prop, to: nodeID)
+        }
+    }
+
+    func addSmartRule(_ rule: SmartRule) {
+        performMutation(actionName: "Add SmartRule") { m in
+            m.addSmartRule(rule)
+        }
+    }
+
+    func updateSmartRule(_ rule: SmartRule) {
+        performMutation(actionName: "Edit SmartRule") { m in
+            m.updateSmartRule(rule)
+        }
+    }
+
+    func removeSmartRule(id: UUID) {
+        performMutation(actionName: "Delete SmartRule") { m in
+            m.removeSmartRule(id: id)
+        }
+    }
+
+    func toggleSmartRule(id: UUID) {
+        performMutation(actionName: "Toggle SmartRule") { m in
+            m.toggleSmartRule(id: id)
+        }
+    }
+
+    func applySmartRulesPermanently() {
+        let eval = propertyEvaluation
+        performMutation(actionName: "Bake SmartRules into Topics") { m in
+            m.applySmartRulesPermanently(evaluation: eval)
+        }
+    }
+
+    func updateFilter(criteria: MapFilterCriteria? = nil, mode: MapFilterMode? = nil, enabled: Bool? = nil) {
+        if let criteria { filterCriteria = criteria }
+        if let mode { filterMode = mode }
+        if let enabled {
+            filterEnabled = enabled
+        } else if criteria != nil {
+            filterEnabled = !filterCriteria.isEmpty
+        }
+        recomputeLayout()
+        layoutVersion &+= 1
+    }
+
+    func clearFilter() {
+        filterCriteria = MapFilterCriteria()
+        filterEnabled = false
+        recomputeLayout()
+        layoutVersion &+= 1
+    }
+
+    func quickFilterByIcon(_ iconID: String) {
+        var c = MapFilterCriteria()
+        c.selectedIcons = [iconID]
+        filterCriteria = c
+        filterMode = .fade
+        filterEnabled = true
+        recomputeLayout()
+        layoutVersion &+= 1
+    }
+
+    func quickFilterByTag(_ tag: String) {
+        var c = MapFilterCriteria()
+        c.selectedTags = [tag]
+        filterCriteria = c
+        filterMode = .fade
+        filterEnabled = true
+        recomputeLayout()
+        layoutVersion &+= 1
+    }
+
+    func moveNodeIcon(_ nodeID: UUID, from oldIconID: String?, to newIconID: String?) {
+        guard oldIconID != newIconID, map.nodes[nodeID] != nil else { return }
+        performMutation(actionName: "Move Icon") { m in
+            guard var node = m.nodes[nodeID] else { return }
+            if let old = oldIconID {
+                node.icons.removeAll { $0 == old }
+            }
+            if let next = newIconID, !node.icons.contains(next) {
+                if next.hasPrefix("p") && next.count == 2 {
+                    node.icons.removeAll { $0.hasPrefix("p") && $0.count == 2 }
+                }
+                node.icons.append(next)
+            }
+            m.nodes[nodeID] = node
+            m.modifiedAt = Date()
+        }
+    }
+
+    func moveNodeTag(_ nodeID: UUID, from oldTag: String?, to newTag: String?) {
+        guard oldTag?.lowercased() != newTag?.lowercased(), map.nodes[nodeID] != nil else { return }
+        performMutation(actionName: "Move Tag") { m in
+            if let old = oldTag {
+                m.removeTag(old, from: [nodeID])
+            }
+            if let next = newTag {
+                m.addTag(next, to: [nodeID])
+            }
+        }
+    }
+
+    func addTopicWithIcon(_ iconID: String?) {
+        let parentID = map.rootID
+        var created: UUID?
+        performMutation(actionName: "Add Topic") { m in
+            if let id = m.addChild(to: parentID, title: "New Topic") {
+                if let iconID { m.toggleIcon(iconID, on: [id]) }
+                created = id
+            }
+        }
+        if let created {
+            select(created)
+            showInspector = true
+        }
+    }
+
+    func addTopicWithTag(_ tag: String?) {
+        let parentID = map.rootID
+        var created: UUID?
+        performMutation(actionName: "Add Topic") { m in
+            if let id = m.addChild(to: parentID, title: "New Topic") {
+                if let tag { m.addTag(tag, to: [id]) }
+                created = id
+            }
+        }
+        if let created {
+            select(created)
+            showInspector = true
         }
     }
 
@@ -1716,7 +1929,15 @@ final class MapDocumentController {
         panel.allowedContentTypes = [.pdf]
         if panel.runModal() == .OK, let url = panel.url {
             do {
-                try MapCanvasRenderer.exportPDF(map: map, layout: latestLayout, theme: activeTheme, packageURL: packageURL, to: url)
+                try MapCanvasRenderer.exportPDF(
+                    map: map,
+                    layout: latestLayout,
+                    theme: activeTheme,
+                    packageURL: packageURL,
+                    evaluation: propertyEvaluation,
+                    smartRules: smartRulesResult,
+                    to: url
+                )
             } catch {
                 onError?("PDF export failed: \(error.localizedDescription)")
             }
@@ -1730,7 +1951,17 @@ final class MapDocumentController {
         panel.allowedContentTypes = [.png]
         if panel.runModal() == .OK, let url = panel.url {
             do {
-                try MapCanvasRenderer.exportPNG(map: map, layout: latestLayout, theme: activeTheme, packageURL: packageURL, scale: 2.0, transparentBackground: false, to: url)
+                try MapCanvasRenderer.exportPNG(
+                    map: map,
+                    layout: latestLayout,
+                    theme: activeTheme,
+                    packageURL: packageURL,
+                    scale: 2.0,
+                    transparentBackground: false,
+                    evaluation: propertyEvaluation,
+                    smartRules: smartRulesResult,
+                    to: url
+                )
             } catch {
                 onError?("PNG export failed: \(error.localizedDescription)")
             }
@@ -1745,7 +1976,13 @@ final class MapDocumentController {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 let pkg = packageURL
-                let svg = SVGExporter.export(map: map, layout: latestLayout, theme: activeTheme) { fileName in
+                let svg = SVGExporter.export(
+                    map: map,
+                    layout: latestLayout,
+                    theme: activeTheme,
+                    evaluation: propertyEvaluation,
+                    smartRules: smartRulesResult
+                ) { fileName in
                     guard let pkg else { return nil }
                     return try? Data(contentsOf: MapPackageStore.assetURL(for: fileName, in: pkg))
                 }

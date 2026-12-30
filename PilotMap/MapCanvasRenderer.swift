@@ -93,6 +93,8 @@ final class MapCanvasRenderer {
         hoveredBadgeID: UUID? = nil,
         editingNodeID: UUID? = nil,
         dimmedIDs: Set<UUID> = [],
+        evaluation: MapEvaluationResult = .empty,
+        smartRules: SmartRulesResult = .empty,
         isExport: Bool = false,
         visibleCanvasRect: CGRect? = nil
     ) -> [UUID: NodeHitZones] {
@@ -128,7 +130,10 @@ final class MapCanvasRenderer {
                 let edgeBox = CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, maxY - minY))
                 if !edgeBox.intersects(cullRect) { continue }
             }
+            let edgeDimmed = dimmedIDs.contains(edge.childID) || dimmedIDs.contains(edge.parentID)
+            if edgeDimmed { ctx.saveGState(); ctx.setAlpha(0.20) }
             drawEdge(ctx: ctx, edge: edge, colors: colors)
+            if edgeDimmed { ctx.restoreGState() }
         }
 
         // 2b. Summary curly brackets (connecting covered sibling branches to their summary topic)
@@ -144,9 +149,10 @@ final class MapCanvasRenderer {
         // 3. Nodes
         for nl in layout.orderedNodes {
             if let cullRect, !nl.frame.cgRect.intersects(cullRect) { continue }
-            guard let node = map.nodes[nl.id] else { continue }
+            guard let rawNode = map.nodes[nl.id] else { continue }
+            let node = smartRules.effectiveNode(rawNode)
             let dimmed = dimmedIDs.contains(nl.id)
-            if dimmed { ctx.saveGState(); ctx.setAlpha(0.32) }
+            if dimmed { ctx.saveGState(); ctx.setAlpha(0.28) }
             let zones = drawNode(
                 ctx: ctx,
                 node: node,
@@ -160,6 +166,7 @@ final class MapCanvasRenderer {
                 isHovered: !isExport && hoveredNodeID == nl.id,
                 isBadgeHovered: !isExport && hoveredBadgeID == nl.id,
                 isEditing: !isExport && editingNodeID == nl.id,
+                evaluation: evaluation,
                 isExport: isExport
             )
             hitZones[nl.id] = zones
@@ -387,6 +394,7 @@ final class MapCanvasRenderer {
         isHovered: Bool,
         isBadgeHovered: Bool,
         isEditing: Bool,
+        evaluation: MapEvaluationResult,
         isExport: Bool
     ) -> NodeHitZones {
         var zones = NodeHitZones()
@@ -548,6 +556,8 @@ final class MapCanvasRenderer {
             let hasEvents = !node.calendarEvents.isEmpty
             let hasTodo = node.task != nil
             let hasTags = !node.tags.isEmpty
+            let visibleProps = node.properties.filter(\.showOnTopic)
+            let hasProps = !visibleProps.isEmpty
             let hasFooter = hasNotes || hasLinks
 
             let thumbStripH: CGFloat = hasFiles ? ((node.attachments.prefix(4).map { CGFloat($0.resolvedHeight) }.max() ?? 34) + 8) : 0
@@ -556,9 +566,10 @@ final class MapCanvasRenderer {
             let todoH: CGFloat = hasTodo ? ((node.task?.dueDate != nil ? 46 : 30) + 6) : 0
             let eventsH: CGFloat = hasEvents ? CGFloat(node.calendarEvents.count) * 52 : 0
             let tagsH: CGFloat = hasTags ? 22 : 0
+            let propsH: CGFloat = hasProps ? (CGFloat(visibleProps.count) * 18 + 10) : 0
             let footerH: CGFloat = hasFooter ? 19 : 0
 
-            let totalExtrasH = thumbStripH + emailsH + foldersH + todoH + eventsH + tagsH + footerH
+            let totalExtrasH = thumbStripH + emailsH + foldersH + todoH + eventsH + tagsH + propsH + footerH
             let titleRowRect = CGRect(
                 x: contentRect.minX,
                 y: contentRect.minY,
@@ -912,6 +923,82 @@ final class MapCanvasRenderer {
                 sectionY += 22
             }
 
+            // 5c. Custom Properties mini-table (4.4, 4.5, 4.6)
+            if hasProps {
+                let boxH = CGFloat(visibleProps.count) * 18 + 4
+                let boxRect = CGRect(x: contentRect.minX, y: sectionY + 2, width: contentRect.width, height: boxH)
+                let boxPath = CGPath(roundedRect: boxRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+                ctx.addPath(boxPath)
+                let boxFill: NSColor = isRoot
+                    ? NSColor.white.withAlphaComponent(0.14)
+                    : (colors.isDark ? NSColor.white.withAlphaComponent(0.06) : NSColor.black.withAlphaComponent(0.04))
+                ctx.setFillColor(boxFill.cgColor)
+                ctx.fillPath()
+                ctx.addPath(boxPath)
+                let boxStroke: NSColor = isRoot
+                    ? NSColor.white.withAlphaComponent(0.24)
+                    : (colors.isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.08))
+                ctx.setStrokeColor(boxStroke.cgColor)
+                ctx.setLineWidth(0.8)
+                ctx.strokePath()
+
+                let nameFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+                let valFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+                let badgeFont = NSFont.systemFont(ofSize: 8.5, weight: .bold)
+
+                for (pi, prop) in visibleProps.enumerated() {
+                    let rowY = boxRect.minY + 2 + CGFloat(pi) * 18
+                    if pi > 0 {
+                        ctx.setStrokeColor(boxStroke.cgColor)
+                        ctx.setLineWidth(0.5)
+                        ctx.beginPath()
+                        ctx.move(to: CGPoint(x: boxRect.minX + 6, y: rowY))
+                        ctx.addLine(to: CGPoint(x: boxRect.maxX - 6, y: rowY))
+                        ctx.strokePath()
+                    }
+                    let evalRes = evaluation.result(nodeID: nl.id, propertyID: prop.id)
+                    let displayVal = evalRes?.displayText ?? prop.value
+                    let isError = evalRes?.isError ?? false
+                    let isRollup = prop.rollupOp != .none
+                    let isFormula = !isRollup && (prop.type == .formula || (prop.formula?.isEmpty == false) || prop.value.hasPrefix("="))
+
+                    var leftX = boxRect.minX + 7
+                    if isRollup || isFormula {
+                        let badgeText = isRollup ? prop.rollupOp.shortLabel : "fx"
+                        let bColor: NSColor = isRoot ? NSColor.white.withAlphaComponent(0.9) : (isRollup ? .systemIndigo : .systemTeal)
+                        let bAttrs: [NSAttributedString.Key: Any] = [.font: badgeFont, .foregroundColor: bColor]
+                        let bsz = (badgeText as NSString).size(withAttributes: bAttrs)
+                        (badgeText as NSString).draw(at: CGPoint(x: leftX, y: rowY + (18 - bsz.height) / 2), withAttributes: bAttrs)
+                        leftX += bsz.width + 5
+                    }
+
+                    let vColor: NSColor = isError ? .systemRed : (isRoot ? .white : colors.nodeText)
+                    let vAttrs: [NSAttributedString.Key: Any] = [.font: valFont, .foregroundColor: vColor]
+                    let vsz = (displayVal as NSString).size(withAttributes: vAttrs)
+                    let maxValW = min(vsz.width, boxRect.width * 0.56)
+                    let vPara = NSMutableParagraphStyle()
+                    vPara.alignment = .right
+                    vPara.lineBreakMode = .byTruncatingTail
+                    var vDrawAttrs = vAttrs
+                    vDrawAttrs[.paragraphStyle] = vPara
+                    (displayVal as NSString).draw(
+                        in: CGRect(x: boxRect.maxX - 7 - maxValW, y: rowY + (18 - vsz.height) / 2, width: maxValW, height: 15),
+                        withAttributes: vDrawAttrs
+                    )
+
+                    let nColor: NSColor = isRoot ? NSColor.white.withAlphaComponent(0.84) : NSColor.secondaryLabelColor
+                    let nPara = NSMutableParagraphStyle()
+                    nPara.lineBreakMode = .byTruncatingTail
+                    let nAttrs: [NSAttributedString.Key: Any] = [.font: nameFont, .foregroundColor: nColor, .paragraphStyle: nPara]
+                    let maxNameW = max(16, (boxRect.maxX - 14 - maxValW) - leftX)
+                    (prop.name as NSString).draw(
+                        in: CGRect(x: leftX, y: rowY + 3, width: maxNameW, height: 14),
+                        withAttributes: nAttrs
+                    )
+                }
+                sectionY += propsH
+            }
+
             // 6. Compact Footer badges (notes & web/topic links only — crisp vector icons)
             if hasFooter {
                 let fy = contentRect.maxY - 16
@@ -1227,7 +1314,15 @@ final class MapCanvasRenderer {
 
     // MARK: - PDF & PNG Export
 
-    static func exportPDF(map: MindMapData, layout: MapLayoutResult, theme: MapTheme, packageURL: URL?, to url: URL) throws {
+    static func exportPDF(
+        map: MindMapData,
+        layout: MapLayoutResult,
+        theme: MapTheme,
+        packageURL: URL?,
+        evaluation: MapEvaluationResult = .empty,
+        smartRules: SmartRulesResult = .empty,
+        to url: URL
+    ) throws {
         let pad: CGFloat = 48
         let b = layout.orderedNodes.isEmpty ? Rect2D(x: -100, y: -100, width: 200, height: 200) : layout.bounds
         var mediaBox = CGRect(x: 0, y: 0, width: CGFloat(b.width) + pad * 2, height: CGFloat(b.height) + pad * 2)
@@ -1248,7 +1343,7 @@ final class MapCanvasRenderer {
         let nsCtx = NSGraphicsContext(cgContext: pdfCtx, flipped: true)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = nsCtx
-        draw(ctx: pdfCtx, map: map, layout: layout, colors: colors, packageURL: packageURL, isExport: true)
+        draw(ctx: pdfCtx, map: map, layout: layout, colors: colors, packageURL: packageURL, evaluation: evaluation, smartRules: smartRules, isExport: true)
         NSGraphicsContext.restoreGraphicsState()
 
         pdfCtx.endPDFPage()
@@ -1262,6 +1357,8 @@ final class MapCanvasRenderer {
         packageURL: URL?,
         scale: CGFloat = 2.0,
         transparentBackground: Bool = false,
+        evaluation: MapEvaluationResult = .empty,
+        smartRules: SmartRulesResult = .empty,
         to url: URL
     ) throws {
         let pad: CGFloat = 48
@@ -1302,7 +1399,7 @@ final class MapCanvasRenderer {
         cg.translateBy(x: 0, y: logicalH)
         cg.scaleBy(x: 1, y: -1)
         cg.translateBy(x: pad - CGFloat(b.minX), y: pad - CGFloat(b.minY))
-        draw(ctx: cg, map: map, layout: layout, colors: colors, packageURL: packageURL, isExport: true)
+        draw(ctx: cg, map: map, layout: layout, colors: colors, packageURL: packageURL, evaluation: evaluation, smartRules: smartRules, isExport: true)
         NSGraphicsContext.restoreGraphicsState()
 
         guard let pngData = rep.representation(using: .png, properties: [:]) else {

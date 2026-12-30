@@ -374,7 +374,9 @@ final class MindMapCanvasNSView: NSView {
             hoveredNodeID: hoveredNodeID,
             hoveredBadgeID: hoveredBadgeID,
             editingNodeID: controller.editingNodeID,
-            dimmedIDs: draggingSet,
+            dimmedIDs: draggingSet.union(controller.filterResult.dimmedIDs),
+            evaluation: controller.propertyEvaluation,
+            smartRules: controller.smartRulesResult,
             isExport: false,
             visibleCanvasRect: visibleCanvasRect
         )
@@ -1159,6 +1161,8 @@ final class MindMapCanvasNSView: NSView {
             taskItem.target = self
             let noteItem = menu.addItem(withTitle: "Open Notes", action: #selector(ctxOpenNotes), keyEquivalent: "")
             noteItem.target = self
+            let propsItem = menu.addItem(withTitle: "Properties & Formulas…", action: #selector(ctxOpenProperties), keyEquivalent: "")
+            propsItem.target = self
             let mailItem = menu.addItem(withTitle: "Attach from PilotMail…", action: #selector(ctxAttachPilotMail), keyEquivalent: "")
             mailItem.target = self
 
@@ -1244,6 +1248,7 @@ final class MindMapCanvasNSView: NSView {
     @objc private func ctxFormatPainter() { controller?.toggleFormatPainter() }
     @objc private func ctxToggleTask() { if let id = controller?.primarySelectedID { controller?.toggleTaskDone(for: id) } }
     @objc private func ctxOpenNotes() { controller?.showInspector = true; controller?.inspectorTab = .notes }
+    @objc private func ctxOpenProperties() { controller?.showInspector = true; controller?.inspectorTab = .data }
     @objc private func ctxAttachPilotMail() { controller?.showPilotMailPicker = true }
     @objc private func ctxAddCallout() { controller?.addCalloutOnSelected() }
     @objc private func ctxResetCallout(_ sender: NSMenuItem) {

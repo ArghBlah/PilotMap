@@ -997,6 +997,9 @@ extension MindMapData {
             for ev in other.calendarEvents where !primary.calendarEvents.contains(where: { $0.eventID == ev.eventID && $0.calendarID == ev.calendarID }) {
                 primary.calendarEvents.append(ev)
             }
+            for prop in other.properties where !primary.properties.contains(where: { $0.name.caseInsensitiveCompare(prop.name) == .orderedSame }) {
+                primary.properties.append(prop)
+            }
             if primary.task == nil, let t = other.task {
                 primary.task = t
             }
@@ -1115,5 +1118,118 @@ extension MindMapData {
         }
         let cleaned = kept.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return (cleaned.isEmpty ? rawTitle.trimmingCharacters(in: .whitespacesAndNewlines) : cleaned, found)
+    }
+
+    // MARK: - Phase L2: Custom Properties, Roll-Ups, Formulas & SmartRules
+
+    public mutating func addProperty(_ property: TopicProperty, to nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        node.properties.append(property)
+        nodes[nodeID] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func updateProperty(_ property: TopicProperty, on nodeID: UUID) {
+        guard var node = nodes[nodeID],
+              let idx = node.properties.firstIndex(where: { $0.id == property.id }) else { return }
+        node.properties[idx] = property
+        nodes[nodeID] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func removeProperty(_ propertyID: UUID, from nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        let before = node.properties.count
+        node.properties.removeAll { $0.id == propertyID }
+        if node.properties.count != before {
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
+    public func allPropertyNames() -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for node in nodes.values {
+            for p in node.properties {
+                let trimmed = p.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let lower = trimmed.lowercased()
+                if !seen.contains(lower) {
+                    seen.insert(lower)
+                    result.append(trimmed)
+                }
+            }
+        }
+        return result.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    public func allTags(smartRulesResult: SmartRulesResult = .empty) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for node in nodes.values {
+            let eff = smartRulesResult.effectiveNode(node)
+            for tag in eff.tags {
+                let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let lower = trimmed.lowercased()
+                if !seen.contains(lower) {
+                    seen.insert(lower)
+                    result.append(trimmed)
+                }
+            }
+        }
+        return result.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    public mutating func addSmartRule(_ rule: SmartRule) {
+        smartRules.append(rule)
+        modifiedAt = Date()
+    }
+
+    public mutating func updateSmartRule(_ rule: SmartRule) {
+        guard let idx = smartRules.firstIndex(where: { $0.id == rule.id }) else { return }
+        smartRules[idx] = rule
+        modifiedAt = Date()
+    }
+
+    public mutating func removeSmartRule(id: UUID) {
+        let before = smartRules.count
+        smartRules.removeAll { $0.id == id }
+        if smartRules.count != before { modifiedAt = Date() }
+    }
+
+    public mutating func toggleSmartRule(id: UUID) {
+        guard let idx = smartRules.firstIndex(where: { $0.id == id }) else { return }
+        smartRules[idx].isEnabled.toggle()
+        modifiedAt = Date()
+    }
+
+    public mutating func applySmartRulesPermanently(evaluation: MapEvaluationResult, now: Date = Date()) {
+        let result = SmartRulesEngine.evaluate(map: self, evaluation: evaluation, now: now)
+        guard !result.matchedRuleIDsByNode.isEmpty else { return }
+
+        for (nodeID, ruleIDs) in result.matchedRuleIDsByNode {
+            guard var node = nodes[nodeID] else { continue }
+            let eff = result.effectiveNode(node)
+            node.style = eff.style
+            node.icons = eff.icons
+            node.tags = eff.tags
+
+            for ruleID in ruleIDs {
+                guard let rule = smartRules.first(where: { $0.id == ruleID }) else { continue }
+                for action in rule.actions where action.kind == .setProperty {
+                    let key = (action.propertyName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !key.isEmpty else { continue }
+                    if let idx = node.properties.firstIndex(where: { $0.name.caseInsensitiveCompare(key) == .orderedSame }) {
+                        node.properties[idx].value = action.value
+                    } else {
+                        node.properties.append(TopicProperty(name: key, type: .text, value: action.value))
+                    }
+                }
+            }
+            nodes[nodeID] = node
+        }
+        modifiedAt = Date()
     }
 }

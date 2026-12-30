@@ -333,6 +333,11 @@ public struct LayoutEngine {
             w = max(w, tagW + hPad)
             h += 22.0
         }
+        let visibleProps = node.properties.filter(\.showOnTopic)
+        if !visibleProps.isEmpty {
+            w = max(w, 168.0 + hPad)
+            h += Double(visibleProps.count) * 18.0 + 10.0
+        }
         if hasNotes || !node.links.isEmpty {
             h += 19.0
         }
@@ -358,6 +363,7 @@ public struct LayoutEngine {
         config: LayoutConfig = LayoutConfig(),
         theme: MapTheme = .classic,
         focusRootID: UUID? = nil,
+        hiddenNodeIDs: Set<UUID> = [],
         measure: (TopicNode, Int) -> Size2D = LayoutEngine.estimatedSize
     ) -> MapLayoutResult {
         let effectiveRootID = (focusRootID.flatMap { map.nodes[$0] != nil ? $0 : nil }) ?? map.rootID
@@ -383,7 +389,8 @@ public struct LayoutEngine {
         func visibleChildren(_ node: TopicNode) -> [TopicNode] {
             guard !node.isCollapsed else { return [] }
             return node.childIDs.compactMap { cid in
-                guard let child = map.nodes[cid], !child.isCallout, !child.isSummary else { return nil }
+                guard !hiddenNodeIDs.contains(cid),
+                      let child = map.nodes[cid], !child.isCallout, !child.isSummary else { return nil }
                 return child
             }
         }
@@ -907,6 +914,7 @@ public struct LayoutEngine {
                 config: config,
                 theme: theme,
                 focusRootID: host.id,
+                hiddenNodeIDs: hiddenNodeIDs,
                 measure: measure
             )
             if let subRoot = subResult.nodes[host.id] {
@@ -946,7 +954,7 @@ public struct LayoutEngine {
         // Place floating topics (only when not focused on a single branch)
         if focusRootID == nil {
             for fid in map.floatingRootIDs {
-                guard let fNode = map.nodes[fid] else { continue }
+                guard !hiddenNodeIDs.contains(fid), let fNode = map.nodes[fid] else { continue }
                 let origin = fNode.floatingOrigin ?? Point2D(x: 260, y: -180)
                 let fColor = fNode.branchColorIndex ?? 0
 
@@ -988,7 +996,7 @@ public struct LayoutEngine {
         for nl in orderedNodes {
             guard let parent = map.nodes[nl.id], !parent.isCollapsed else { continue }
             let calloutKids = parent.childIDs.compactMap { cid -> TopicNode? in
-                guard let c = map.nodes[cid], c.isCallout else { return nil }
+                guard !hiddenNodeIDs.contains(cid), let c = map.nodes[cid], c.isCallout else { return nil }
                 return c
             }
             guard !calloutKids.isEmpty else { continue }
@@ -1025,7 +1033,7 @@ public struct LayoutEngine {
 
         // Place summary brackets and their attached summary topics
         for s in map.summaries {
-            guard let summaryNode = map.nodes[s.summaryTopicID] else { continue }
+            guard !hiddenNodeIDs.contains(s.summaryTopicID), let summaryNode = map.nodes[s.summaryTopicID] else { continue }
             var combined: Rect2D? = nil
             var side: BranchSide = .right
             for cid in s.childIDs {

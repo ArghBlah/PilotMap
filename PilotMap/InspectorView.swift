@@ -29,6 +29,11 @@ struct InspectorView: View {
                         StyleInspectorTab(controller: controller, node: node)
                             .padding(12)
                     }
+                case .data:
+                    ScrollView {
+                        PropertiesInspectorTab(controller: controller, node: node)
+                            .padding(12)
+                    }
                 case .notes:
                     NotesInspectorTab(controller: controller, node: node)
                 case .files:

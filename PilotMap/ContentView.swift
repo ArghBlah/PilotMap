@@ -16,9 +16,12 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 195, ideal: 225, max: 300)
         } detail: {
             VStack(spacing: 0) {
-                // Active mode banner (Focus Breadcrumb, Format Painter, or Connecting Relationship)
+                // Active mode banner (Focus Breadcrumb, Filter Banner, Format Painter, or Connecting Relationship)
                 if let focusID = doc.focusedBranchRootID {
                     focusBreadcrumbBar(focusID: focusID)
+                }
+                if doc.filterResult.isActive {
+                    ActiveFilterBanner(controller: doc)
                 }
                 if doc.isConnectingRelationship {
                     modeBanner(
@@ -118,6 +121,21 @@ struct ContentView: View {
                 }
                 .help("Auto-Balance branches evenly around the central topic")
 
+                Button { doc.showSmartRulesSheet = true } label: {
+                    Label("Rules", systemImage: "wand.and.stars")
+                }
+                .tint(doc.map.smartRules.contains(where: \.isEnabled) ? .indigo : nil)
+                .help("SmartRules — Conditional Automation (⇧⌘R)")
+
+                Button { doc.showFilterPopover.toggle() } label: {
+                    Label("Filter", systemImage: doc.filterResult.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                }
+                .tint(doc.filterResult.isActive ? .orange : nil)
+                .help("Power Filter — Show / Fade / Hide (⌥⌘F)")
+                .popover(isPresented: Bindable(doc).showFilterPopover, arrowEdge: .bottom) {
+                    PowerFilterPopover(controller: doc)
+                }
+
                 Divider()
 
                 Menu {
@@ -146,9 +164,10 @@ struct ContentView: View {
                             .tag(mode)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 102)
-                .help("Switch between Map, Split, and Outline views")
+                .frame(width: 170)
+                .help("Switch between Map, Split, Outline, Icon, and Tag views")
 
                 Button {
                     doc.searchCurrentMapOnly = false
@@ -182,6 +201,7 @@ struct ContentView: View {
         .sheet(isPresented: $showRenameSheet) { renameSheet }
         .sheet(isPresented: Bindable(doc).showThemeEditor) { ThemeEditorSheet(controller: doc) }
         .sheet(isPresented: Bindable(doc).showTemplatePicker) { TemplatePickerSheet(library: library) }
+        .sheet(isPresented: Bindable(doc).showSmartRulesSheet) { SmartRulesSheet(controller: doc) }
         .sheet(isPresented: Bindable(doc).showGlobalSearch) { GlobalSearchSheet(controller: doc, library: library) }
         .sheet(item: Bindable(doc).pendingFileDrop) { drop in
             AttachFilePromptSheet(
@@ -286,6 +306,28 @@ struct ContentView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            Picker("Sidebar", selection: Bindable(doc).sidebarMode) {
+                ForEach(SidebarMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            if doc.sidebarMode == .index {
+                MapIndexSidebarView(controller: doc)
+            } else {
+                mapsSidebarContent
+            }
+        }
+    }
+
+    private var mapsSidebarContent: some View {
+        VStack(spacing: 0) {
             List(selection: Binding(
                 get: { library.activeURL },
                 set: { url in
@@ -385,6 +427,10 @@ struct ContentView: View {
                 canvasWithMiniMap
                     .frame(minWidth: 360)
             }
+        case .iconView:
+            IconBoardView(controller: doc)
+        case .tagView:
+            TagBoardView(controller: doc)
         }
     }
 
@@ -483,11 +529,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
     }
 
     private var saveDotColor: Color {

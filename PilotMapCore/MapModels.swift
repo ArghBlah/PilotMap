@@ -1186,6 +1186,365 @@ public struct MapSummary: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Custom Properties, Roll-Ups & Formulas (Phase L2)
+
+public enum PropertyValueType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case text
+    case number
+    case currency
+    case percent
+    case date
+    case boolean
+    case formula
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .text: return "Text"
+        case .number: return "Number"
+        case .currency: return "Currency"
+        case .percent: return "Percent"
+        case .date: return "Date"
+        case .boolean: return "Yes / No"
+        case .formula: return "Formula"
+        }
+    }
+
+    public var supportsRollup: Bool {
+        self == .number || self == .currency || self == .percent
+    }
+}
+
+public enum PropertyRollupOp: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none
+    case sum
+    case average
+    case min
+    case max
+    case count
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .none: return "Manual"
+        case .sum: return "Sum (Σ)"
+        case .average: return "Average"
+        case .min: return "Min"
+        case .max: return "Max"
+        case .count: return "Count"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .none: return ""
+        case .sum: return "Σ"
+        case .average: return "Avg"
+        case .min: return "Min"
+        case .max: return "Max"
+        case .count: return "#"
+        }
+    }
+}
+
+public enum PropertyRollupScope: String, Codable, CaseIterable, Identifiable, Sendable {
+    case directChildren
+    case allDescendants
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .directChildren: return "Direct Subtopics"
+        case .allDescendants: return "All Descendants"
+        }
+    }
+}
+
+public struct TopicProperty: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var type: PropertyValueType
+    public var value: String
+    public var formula: String?
+    public var rollupOp: PropertyRollupOp
+    public var rollupScope: PropertyRollupScope
+    public var rollupSourceKey: String?
+    public var currencySymbol: String?
+    public var showOnTopic: Bool
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        type: PropertyValueType = .text,
+        value: String = "",
+        formula: String? = nil,
+        rollupOp: PropertyRollupOp = .none,
+        rollupScope: PropertyRollupScope = .directChildren,
+        rollupSourceKey: String? = nil,
+        currencySymbol: String? = nil,
+        showOnTopic: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.value = value
+        self.formula = formula
+        self.rollupOp = rollupOp
+        self.rollupScope = rollupScope
+        self.rollupSourceKey = rollupSourceKey
+        self.currencySymbol = currencySymbol
+        self.showOnTopic = showOnTopic
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, type, value, formula, rollupOp, rollupScope
+        case rollupSourceKey, currencySymbol, showOnTopic
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Property"
+        type = try c.decodeIfPresent(PropertyValueType.self, forKey: .type) ?? .text
+        value = try c.decodeIfPresent(String.self, forKey: .value) ?? ""
+        formula = try c.decodeIfPresent(String.self, forKey: .formula)
+        rollupOp = try c.decodeIfPresent(PropertyRollupOp.self, forKey: .rollupOp) ?? .none
+        rollupScope = try c.decodeIfPresent(PropertyRollupScope.self, forKey: .rollupScope) ?? .directChildren
+        rollupSourceKey = try c.decodeIfPresent(String.self, forKey: .rollupSourceKey)
+        currencySymbol = try c.decodeIfPresent(String.self, forKey: .currencySymbol)
+        showOnTopic = try c.decodeIfPresent(Bool.self, forKey: .showOnTopic) ?? true
+    }
+}
+
+// MARK: - SmartRules (Phase L2)
+
+public enum SmartRuleMatchMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case all
+    case any
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .all: return "ALL conditions"
+        case .any: return "ANY condition"
+        }
+    }
+}
+
+public enum SmartRuleConditionField: String, Codable, CaseIterable, Identifiable, Sendable {
+    case title
+    case tag
+    case icon
+    case taskStatus
+    case taskPriority
+    case taskProgress
+    case propertyValue
+    case depth
+    case childCount
+    case hasNotes
+    case hasAttachments
+    case hasEmails
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .title: return "Title"
+        case .tag: return "Tag"
+        case .icon: return "Icon / Marker"
+        case .taskStatus: return "Task Status"
+        case .taskPriority: return "Task Priority"
+        case .taskProgress: return "Task Progress (%)"
+        case .propertyValue: return "Property"
+        case .depth: return "Topic Depth"
+        case .childCount: return "Subtopic Count"
+        case .hasNotes: return "Has Notes"
+        case .hasAttachments: return "Has Files"
+        case .hasEmails: return "Has Emails"
+        }
+    }
+
+    public var isBooleanField: Bool {
+        self == .hasNotes || self == .hasAttachments || self == .hasEmails
+    }
+}
+
+public enum SmartRuleOperator: String, Codable, CaseIterable, Identifiable, Sendable {
+    case equals
+    case notEquals
+    case contains
+    case notContains
+    case greaterThan
+    case greaterOrEqual
+    case lessThan
+    case lessOrEqual
+    case isEmpty
+    case isNotEmpty
+    case isTrue
+    case isFalse
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .equals: return "is"
+        case .notEquals: return "is not"
+        case .contains: return "contains"
+        case .notContains: return "does not contain"
+        case .greaterThan: return ">"
+        case .greaterOrEqual: return "≥"
+        case .lessThan: return "<"
+        case .lessOrEqual: return "≤"
+        case .isEmpty: return "is empty"
+        case .isNotEmpty: return "is not empty"
+        case .isTrue: return "is true"
+        case .isFalse: return "is false"
+        }
+    }
+
+    public var requiresValue: Bool {
+        switch self {
+        case .isEmpty, .isNotEmpty, .isTrue, .isFalse: return false
+        default: return true
+        }
+    }
+}
+
+public struct SmartRuleCondition: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var field: SmartRuleConditionField
+    public var propertyName: String?
+    public var op: SmartRuleOperator
+    public var value: String
+
+    public init(
+        id: UUID = UUID(),
+        field: SmartRuleConditionField = .title,
+        propertyName: String? = nil,
+        op: SmartRuleOperator = .contains,
+        value: String = ""
+    ) {
+        self.id = id
+        self.field = field
+        self.propertyName = propertyName
+        self.op = op
+        self.value = value
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, field, propertyName, op, value
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        field = try c.decodeIfPresent(SmartRuleConditionField.self, forKey: .field) ?? .title
+        propertyName = try c.decodeIfPresent(String.self, forKey: .propertyName)
+        op = try c.decodeIfPresent(SmartRuleOperator.self, forKey: .op) ?? .equals
+        value = try c.decodeIfPresent(String.self, forKey: .value) ?? ""
+    }
+}
+
+public enum SmartRuleActionKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case setFillColor
+    case setBorderColor
+    case setTextColor
+    case setShape
+    case setBold
+    case addIcon
+    case addTag
+    case setProperty
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .setFillColor: return "Set Fill Color"
+        case .setBorderColor: return "Set Border Color"
+        case .setTextColor: return "Set Text Color"
+        case .setShape: return "Set Shape"
+        case .setBold: return "Set Bold Text"
+        case .addIcon: return "Add Icon / Marker"
+        case .addTag: return "Add Tag"
+        case .setProperty: return "Set Property"
+        }
+    }
+}
+
+public struct SmartRuleAction: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var kind: SmartRuleActionKind
+    public var value: String
+    public var propertyName: String?
+
+    public init(
+        id: UUID = UUID(),
+        kind: SmartRuleActionKind = .setFillColor,
+        value: String = "#FEE2E2",
+        propertyName: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.value = value
+        self.propertyName = propertyName
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, value, propertyName
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decodeIfPresent(SmartRuleActionKind.self, forKey: .kind) ?? .setFillColor
+        value = try c.decodeIfPresent(String.self, forKey: .value) ?? ""
+        propertyName = try c.decodeIfPresent(String.self, forKey: .propertyName)
+    }
+}
+
+public struct SmartRule: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var isEnabled: Bool
+    public var matchMode: SmartRuleMatchMode
+    public var conditions: [SmartRuleCondition]
+    public var actions: [SmartRuleAction]
+
+    public init(
+        id: UUID = UUID(),
+        name: String = "New Rule",
+        isEnabled: Bool = true,
+        matchMode: SmartRuleMatchMode = .all,
+        conditions: [SmartRuleCondition] = [],
+        actions: [SmartRuleAction] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.isEnabled = isEnabled
+        self.matchMode = matchMode
+        self.conditions = conditions
+        self.actions = actions
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, isEnabled, matchMode, conditions, actions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "New Rule"
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        matchMode = try c.decodeIfPresent(SmartRuleMatchMode.self, forKey: .matchMode) ?? .all
+        conditions = try c.decodeIfPresent([SmartRuleCondition].self, forKey: .conditions) ?? []
+        actions = try c.decodeIfPresent([SmartRuleAction].self, forKey: .actions) ?? []
+    }
+}
+
 // MARK: - Nodes & Map
 
 public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
@@ -1212,6 +1571,7 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
     public var floatingOrigin: Point2D?
     public var tags: [String]
     public var subLayout: MapLayoutKind?
+    public var properties: [TopicProperty]
 
     public init(
         id: UUID = UUID(),
@@ -1236,7 +1596,8 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         isSummary: Bool = false,
         floatingOrigin: Point2D? = nil,
         tags: [String] = [],
-        subLayout: MapLayoutKind? = nil
+        subLayout: MapLayoutKind? = nil,
+        properties: [TopicProperty] = []
     ) {
         self.id = id
         self.parentID = parentID
@@ -1261,13 +1622,14 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         self.floatingOrigin = floatingOrigin
         self.tags = tags
         self.subLayout = subLayout
+        self.properties = properties
     }
 
     enum CodingKeys: String, CodingKey {
         case id, parentID, childIDs, title, isCollapsed, side, branchColorIndex
         case manualOffset, style, image, notesMarkdown, task, icons, attachments, links
         case emails, mailFolders, calendarEvents
-        case isCallout, isSummary, floatingOrigin, tags, subLayout
+        case isCallout, isSummary, floatingOrigin, tags, subLayout, properties
     }
 
     public init(from decoder: Decoder) throws {
@@ -1295,6 +1657,7 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         floatingOrigin = try c.decodeIfPresent(Point2D.self, forKey: .floatingOrigin)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         subLayout = try c.decodeIfPresent(MapLayoutKind.self, forKey: .subLayout)
+        properties = try c.decodeIfPresent([TopicProperty].self, forKey: .properties) ?? []
     }
 }
 
@@ -1317,6 +1680,7 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
     public var floatingRootIDs: [UUID]
     public var summaries: [MapSummary]
     public var background: CanvasBackground?
+    public var smartRules: [SmartRule]
 
     public init(
         schemaVersion: Int = MindMapData.currentSchemaVersion,
@@ -1333,7 +1697,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         relationships: [MapRelationship] = [],
         floatingRootIDs: [UUID] = [],
         summaries: [MapSummary] = [],
-        background: CanvasBackground? = nil
+        background: CanvasBackground? = nil,
+        smartRules: [SmartRule] = []
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -1350,11 +1715,13 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         self.floatingRootIDs = floatingRootIDs
         self.summaries = summaries
         self.background = background
+        self.smartRules = smartRules
     }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, createdAt, modifiedAt, layout, themeID, customTheme
         case rootID, nodes, boundaries, relationships, floatingRootIDs, summaries, background
+        case smartRules
     }
 
     public init(from decoder: Decoder) throws {
@@ -1386,6 +1753,7 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         floatingRootIDs = try c.decodeIfPresent([UUID].self, forKey: .floatingRootIDs) ?? []
         summaries = try c.decodeIfPresent([MapSummary].self, forKey: .summaries) ?? []
         background = try c.decodeIfPresent(CanvasBackground.self, forKey: .background)
+        smartRules = try c.decodeIfPresent([SmartRule].self, forKey: .smartRules) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1410,6 +1778,7 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         try c.encode(floatingRootIDs, forKey: .floatingRootIDs)
         try c.encode(summaries, forKey: .summaries)
         try c.encodeIfPresent(background, forKey: .background)
+        try c.encode(smartRules, forKey: .smartRules)
     }
 
     // MARK: - Helpers

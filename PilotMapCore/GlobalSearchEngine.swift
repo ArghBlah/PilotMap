@@ -69,6 +69,7 @@ public enum GlobalSearchEngine {
     private static func searchMap(_ map: MindMapData, url: URL?, lowerQuery q: String) -> [SearchHit] {
         var hits: [SearchHit] = []
         var visited = Set<UUID>()
+        let evaluation = FormulaEngine.evaluateAll(map: map)
 
         func walk(_ id: UUID) {
             guard !visited.contains(id), let node = map.nodes[id] else { return }
@@ -168,6 +169,22 @@ public enum GlobalSearchEngine {
                     breadcrumb: crumb,
                     matchField: "Tag",
                     snippet: tag
+                ))
+            } else if let prop = node.properties.first(where: { p in
+                let display = evaluation.result(nodeID: id, propertyID: p.id)?.displayText ?? p.value
+                return p.name.lowercased().contains(q) || p.value.lowercased().contains(q) || display.lowercased().contains(q)
+            }) {
+                let display = evaluation.result(nodeID: id, propertyID: prop.id)?.displayText ?? prop.value
+                hits.append(SearchHit(
+                    id: "\(map.id)|\(id)|prop|\(prop.id)",
+                    mapID: map.id,
+                    mapTitle: map.title,
+                    packageURL: url,
+                    topicID: id,
+                    topicTitle: node.title,
+                    breadcrumb: crumb,
+                    matchField: "Property",
+                    snippet: "\(prop.name): \(display)"
                 ))
             }
 

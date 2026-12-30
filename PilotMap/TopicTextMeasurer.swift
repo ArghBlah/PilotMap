@@ -52,7 +52,19 @@ enum TopicTextMeasurer {
         !(node.notesMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
     }
 
-    static func measure(_ node: TopicNode, depth: Int) -> Size2D {
+    static func measure(
+        _ rawNode: TopicNode,
+        depth: Int,
+        evaluation: MapEvaluationResult = .empty,
+        smartRules: SmartRulesResult = .empty
+    ) -> Size2D {
+        let node = smartRules.effectiveNode(rawNode)
+        let visibleProps = node.properties.filter(\.showOnTopic)
+        let propDisplays: [(TopicProperty, String)] = visibleProps.map { p in
+            let res = evaluation.result(nodeID: node.id, propertyID: p.id)
+            return (p, res?.displayText ?? p.value)
+        }
+
         let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")"
         let imgKey = node.image.map { "\($0.displayWidth.rounded())x\($0.displayHeight.rounded())-\($0.placement.rawValue)" } ?? ""
         let attKey = node.attachments.prefix(4).map { "\($0.resolvedWidth.rounded())x\($0.resolvedHeight.rounded())" }.joined(separator: ",")
@@ -61,7 +73,9 @@ enum TopicTextMeasurer {
         let emailKey = "e:\(node.emails.count):\(node.emails.map(\.subject.count).reduce(0, +))"
         let calKey = "c:\(node.calendarEvents.count):\(node.calendarEvents.map(\.title.count).reduce(0, +))"
         let tagsKey = node.tags.joined(separator: ",")
-        let metaKey = "\(node.icons.count)|\(taskKey)|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count):\(attKey)|\(folderKey)|\(emailKey)|\(calKey)|\(tagsKey)"
+        let propsKey = propDisplays.map { "\($0.0.name)=\($0.1)" }.joined(separator: ";")
+        let iconsKey = node.icons.joined(separator: ",")
+        let metaKey = "\(iconsKey)|\(taskKey)|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count):\(attKey)|\(folderKey)|\(emailKey)|\(calKey)|\(tagsKey)|\(propsKey)"
         let key = "\(depth)|\(styleKey)|\(imgKey)|\(metaKey)|\(node.title)"
         if let cached = cache[key] { return cached }
 
@@ -146,6 +160,20 @@ enum TopicTextMeasurer {
             }
             contentW = max(contentW, min(320, totalTagW))
             contentH += 22
+        }
+
+        // 5c. Custom Properties mini-table (4.4, 4.5, 4.6)
+        if !propDisplays.isEmpty {
+            let nameFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+            let valFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+            let maxRowW = propDisplays.map { pair -> CGFloat in
+                let nw = ceil((pair.0.name as NSString).size(withAttributes: [.font: nameFont]).width)
+                let vw = ceil((pair.1 as NSString).size(withAttributes: [.font: valFont]).width)
+                let badgeExtra: CGFloat = (pair.0.type == .formula || pair.0.formula != nil || pair.0.rollupOp != .none) ? 18 : 0
+                return nw + vw + 32 + badgeExtra
+            }.max() ?? 160
+            contentW = max(contentW, min(300, max(160, maxRowW)))
+            contentH += CGFloat(propDisplays.count) * 18 + 10
         }
 
         // 6. Compact footer strip (notes & web/topic links only)

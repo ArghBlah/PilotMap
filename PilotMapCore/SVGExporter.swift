@@ -5,6 +5,8 @@ public enum SVGExporter {
         map: MindMapData,
         layout: MapLayoutResult,
         theme: MapTheme,
+        evaluation: MapEvaluationResult = .empty,
+        smartRules: SmartRulesResult = .empty,
         assetLoader: ((String) -> Data?)? = nil
     ) -> String {
         let pad = 48.0
@@ -77,7 +79,8 @@ public enum SVGExporter {
 
         // Nodes
         for nl in layout.orderedNodes {
-            guard let node = map.nodes[nl.id] else { continue }
+            guard let rawNode = map.nodes[nl.id] else { continue }
+            let node = smartRules.effectiveNode(rawNode)
             let r = nl.frame
             let isRoot = nl.depth == 0
             let isMain = nl.depth == 1
@@ -145,15 +148,42 @@ public enum SVGExporter {
             }
 
             // Title text (multi-line safe)
+            let visibleProps = node.properties.filter(\.showOnTopic)
+            let propsH = visibleProps.isEmpty ? 0.0 : Double(visibleProps.count) * 16.0 + 8.0
             let lines = node.title.components(separatedBy: .newlines)
             let lineH = fontSize * 1.25
-            let startY = r.midY + titleOffsetY - (Double(lines.count - 1) * lineH) / 2.0 + fontSize * 0.35
+            let startY = r.midY + titleOffsetY - propsH / 2.0 - (Double(lines.count - 1) * lineH) / 2.0 + fontSize * 0.35
             for (li, line) in lines.enumerated() {
                 let ly = startY + Double(li) * lineH
                 out.append(String(
                     format: #"  <text x="%.1f" y="%.1f" text-anchor="middle" font-size="%.1f" font-weight="%@"%@ fill="%@">%@</text>"#,
                     r.midX, ly, fontSize, fontWeight, fontStyle, escapeAttr(textColor), escapeText(line)
                 ))
+            }
+
+            // Visible custom properties
+            if !visibleProps.isEmpty {
+                let boxX = r.x + 12.0
+                let boxW = max(20.0, r.width - 24.0)
+                let boxY = r.maxY - propsH - 8.0
+                out.append(String(
+                    format: #"  <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="4" fill="%@" fill-opacity="0.08"/>"#,
+                    boxX, boxY, boxW, propsH, escapeAttr(textColor)
+                ))
+                for (pi, prop) in visibleProps.enumerated() {
+                    let res = evaluation.result(nodeID: nl.id, propertyID: prop.id)
+                    let disp = res?.displayText ?? prop.value
+                    let py = boxY + 14.0 + Double(pi) * 16.0
+                    let valColor = (res?.isError == true) ? "#DC2626" : textColor
+                    out.append(String(
+                        format: #"  <text x="%.1f" y="%.1f" font-size="10" fill="%@" fill-opacity="0.8">%@</text>"#,
+                        boxX + 6.0, py, escapeAttr(textColor), escapeText(prop.name)
+                    ))
+                    out.append(String(
+                        format: #"  <text x="%.1f" y="%.1f" text-anchor="end" font-size="10" font-weight="600" fill="%@">%@</text>"#,
+                        boxX + boxW - 6.0, py, escapeAttr(valColor), escapeText(disp)
+                    ))
+                }
             }
         }
 

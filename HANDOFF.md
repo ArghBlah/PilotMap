@@ -1,12 +1,12 @@
 # PilotMap Agent Handoff Guide
 
-*Last updated at the `v1.3.0` pause point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
+*Last updated at the `v1.4.0` pause point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
 
 ## Current Status
-- **Latest release:** `v1.3.0` (Build `8`), commit `b020820`, tag `v1.3.0` — **tested and approved by the user**.
-- **Tests:** `29 / 29` unit tests passing in `~0.86s`, zero compiler warnings in PilotMap sources.
-- **Progress:** All 38 V1 features complete + all 15 Phase L1 features complete (**53 / 81 selected features done**).
-- **Next up:** **Phase L2** (`4.4` Custom Topic Properties, `4.5` Auto-Calc & Parent Roll-Ups, `4.6` Spreadsheet-Style Formulas, `4.7` SmartRules, `5.4` Icon View & Tag View, `5.5` Power Filtering, `5.6` Map Index Sidebar).
+- **Latest release:** `v1.4.0` (Build `9`), tag `v1.4.0` — **ready for user testing**.
+- **Tests:** `34 / 34` unit tests passing in `~0.87s`, zero compiler warnings in PilotMap sources.
+- **Progress:** All 38 V1 features complete + Phase L1 + Phase L2 complete (**60 / 81 selected features done**).
+- **Next up:** **Phase L3** (`5.2` Gantt Chart View, `6.2` Automatic Task Roll-Ups, `6.3` Task Dependencies, `6.4` Critical Path Highlighting, `6.5` Resources / Assignees & Workload, `6.6` Project Cost & Budget Tracking, `6.7` Milestones).
 - **PilotMail status:** Last modified in `v1.0.0`. **No PilotMail changes or rebuild needed** unless a new task explicitly modifies the bridge or adds PilotMail UI (e.g., Phase L4 `8.7` "Send to Mind Map").
 
 ---
@@ -15,7 +15,7 @@
 - **PilotMap repo:** `/Users/eriksr/Documents/GitHub/PilotMap`
   - Remote: `https://github.com/ArghBlah/PilotMap.git` (private, GitHub user `ArghBlah`, branch `main`).
   - Packaged Release app: `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*.
-  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`.
+  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`.
 - **PilotMail repo (companion email app):** `/Users/eriksr/Documents/PilotMail/PilotMailv2`
   - Uses Xcode 27 JSON project format (`PIlotMail.xcodeproj/project.xcproj`, not `.pbxproj`).
   - Local loopback HTTP bridge: `http://127.0.0.1:48721` (`ENABLE_INCOMING_NETWORK_CONNECTIONS = YES`).
@@ -63,25 +63,29 @@
 
 ## Architecture Overview
 - **`PilotMapCore/`** (platform-agnostic Swift framework, macOS & future iOS):
-  - `MapModels.swift` — core models (`MindMapData`, `TopicNode`, `TopicStyle`, `TaskInfo`, `TopicAttachment`, `EmbeddedEmailRef`, `LinkedMailFolderRef`, `LinkedCalendarEventRef`, `MapLayoutKind` [11 layouts], `CanvasBackground`, `MapBoundary`, `MapSummary`, `MapRelationship`, `MapTheme`). All new fields must remain backward-compatible optional/defaulted in `CodingKeys`/`init(from:)`.
-  - `TreeOperations.swift` — pure mutating operations (add/delete/reparent/collapse, `topLevelIDs(from:)` covering root + floating + summary topics + fallback, callout move/reset, summary add/remove, split/merge/balance, tags w/ `#`/`@` extractor, mixed `subLayout`, canvas background).
-  - `LayoutEngine.swift` — recursive arbitrary-depth layout engine for all 11 layouts (`radial`, `logicRight`, `logicLeft`, `orgChartDown`, `orgChartUp`, `timelineHorizontal`, `timelineVertical`, `flowchart`, `swimlane`, `fishbone`, `venn`), mixed `subLayout` pass, floating topics, movable callouts (host-bubble perimeter anchor), summary brackets, boundaries, 3-handle relationship curves, and keyboard navigation.
+  - `MapModels.swift` — core models (`MindMapData`, `TopicNode`, `TopicStyle`, `TaskInfo`, `TopicProperty`, `PropertyValueType`, `PropertyRollupOp`, `PropertyRollupScope`, `SmartRule`, `SmartRuleCondition`, `SmartRuleAction`, `TopicAttachment`, `EmbeddedEmailRef`, `LinkedMailFolderRef`, `LinkedCalendarEventRef`, `MapLayoutKind` [11 layouts], `CanvasBackground`, `MapBoundary`, `MapSummary`, `MapRelationship`, `MapTheme`). All new fields must remain backward-compatible optional/defaulted in `CodingKeys`/`init(from:)`.
+  - `FormulaEngine.swift` — evaluates custom properties, cascading parent roll-ups (`sum`/`average`/`min`/`max`/`count` over `directChildren` or `allDescendants`), and spreadsheet-style formulas (`[Prop]`, `PARENT.[Prop]`, `CHILDREN.[Prop]`, `DESCENDANTS.[Prop]`, functions, `#DIV/0!` / `#CYCLE!` protection).
+  - `SmartRulesEngine.swift` — evaluates conditional automation rules non-destructively (`styleOverrides`, `addedIcons`, `addedTags`, `effectiveNode(_:)`) with 4 starter presets.
+  - `MapFilterEngine.swift` — evaluates multi-criteria Power Filtering (`Show Only` / `Fade Others` / `Hide Matches`).
+  - `TreeOperations.swift` — pure mutating operations (add/delete/reparent/collapse, `topLevelIDs(from:)` covering root + floating + summary topics + fallback, callout move/reset, summary add/remove, split/merge/balance, tags w/ `#`/`@` extractor, mixed `subLayout`, canvas background, properties & SmartRules CRUD + permanent bake).
+  - `LayoutEngine.swift` — recursive arbitrary-depth layout engine for all 11 layouts (`radial`, `logicRight`, `logicLeft`, `orgChartDown`, `orgChartUp`, `timelineHorizontal`, `timelineVertical`, `flowchart`, `swimlane`, `fishbone`, `venn`), mixed `subLayout` pass, `hiddenNodeIDs` filtering support, floating topics, movable callouts (host-bubble perimeter anchor), summary brackets, boundaries, 3-handle relationship curves, and keyboard navigation.
   - `MapTemplateLibrary.swift` — 8 starter map templates.
   - `MapPackageStore.swift` — `.pilotmap` package bundle I/O (`map.json`, `meta.json`, `files/`, `emails/`, `assets/`, `backups/`).
-  - `GlobalSearchEngine.swift` — searches titles, notes, tags, files, emails, mail folders, and calendar events across all library maps.
+  - `GlobalSearchEngine.swift` — searches titles, notes, tags, properties (names & evaluated values), files, emails, mail folders, and calendar events across all library maps.
   - `SVGExporter.swift`, `CSVCodec.swift`, `OfficeDocumentCodec.swift` (surgical `.docx`/`.xlsx` editing), `UndoHistory.swift`.
 - **`PilotMap/`** (macOS SwiftUI + AppKit shell):
-  - `PilotMapApp.swift` — app entry, `PilotMapAppDelegate` (cold-start `pilotmap://` deep link queue/dedup), menus (`⇧⌘N` Templates, `⌘⇧D` Focus, etc.).
-  - `ContentView.swift` — `NavigationSplitView`, toolbar, Focus breadcrumb bar, Inspector toggle, status bar with bottom-right version badge, sheets.
+  - `PilotMapApp.swift` — app entry, `PilotMapAppDelegate` (cold-start `pilotmap://` deep link queue/dedup), menus (`⇧⌘N` Templates, `⌘⇧D` Focus, `⌥⌘P` Properties, `⇧⌘R` SmartRules, `⌥⌘F` Power Filter, `⌥⌘M` Index Sidebar).
+  - `ContentView.swift` — `NavigationSplitView` (`Maps | Index` sidebar), toolbar (incl. Rules, Filter popover, 5-mode View picker), Focus breadcrumb bar, Active Filter banner, Inspector toggle, status bar with bottom-right version badge, sheets.
   - `LibraryManager.swift` — manages `~/Documents/PilotMaps` library, `createMapFromTemplate`, deep link routing.
-  - `MapDocumentController.swift` — `@Observable` document state, undo/redo, debounced auto-save, PilotMail sync/back-links, canvas/drag/resize actions, background image picker, PDF/PNG/SVG export.
+  - `MapDocumentController.swift` — `@Observable` document state, undo/redo, live formula/SmartRules/filter evaluation pipeline, debounced auto-save, PilotMail sync/back-links, canvas/drag/resize actions, background image picker, PDF/PNG/SVG export.
   - `MindMapCanvasView.swift` — AppKit `NSView` canvas with mousewheel zoom-to-pointer, L+R chord pan, trackpad pan, marquee select, reparent drag, floating topic drag, callout drag, 3-handle arrow drag, bottom-right resize handles, summary bracket hit-testing, Spacebar Quick Look (`QLPreviewPanel`), context menus.
-  - `MapCanvasRenderer.swift` — shared CoreGraphics renderer for live canvas (viewport-culled), PDF, and PNG export; draws swim lanes, Venn circles, timeline/fishbone spines, arrowheads, dynamic callout tails, canvas backgrounds/grids/images, and rich inline cards.
+  - `MapCanvasRenderer.swift` — shared CoreGraphics renderer for live canvas (viewport-culled), PDF, and PNG export; applies SmartRules overrides, draws swim lanes, Venn circles, timeline/fishbone spines, arrowheads, dynamic callout tails, canvas backgrounds/grids/images, custom property mini-tables, and rich inline cards.
   - `VectorIconDrawer.swift` — pure CoreGraphics vector paths (envelope, calendar, folder/tag) and SF Symbol palette outlines (no `lockFocus()` bitmaps).
-  - `InspectorView.swift` — Style (incl. Branch Layout Mixed, Tags, Boundaries, Markers, Images), Notes (Markdown), Files (linked/embedded, drives, emails, folders), Tasks.
+  - `InspectorView.swift` — Style (incl. Branch Layout Mixed, Tags, Boundaries, Markers, Images), Data (`PropertiesInspectorTab`), Notes (Markdown), Files (linked/embedded, drives, emails, folders), Tasks.
+  - `PropertiesInspectorTab.swift`, `SmartRulesSheet.swift`, `PowerFilterView.swift`, `IconTagBoardView.swift` (Icon View & Tag View boards), `MapIndexSidebarView.swift`.
   - `InlineTopicEditorOverlay.swift` — SwiftUI inline editor (avoids AppKit `NSTextView` constraint crash on `Tab`).
-  - `OutlineView.swift`, `MiniMapView.swift`, `GlobalSearchSheet.swift`, `ThemeEditorSheet.swift` (includes `CanvasBackgroundEditorSection`), `TemplatePickerSheet.swift`, `DocumentWorkbenchSheet.swift`, `DocumentLinkResolver.swift`, `AttachmentThumbnailCache.swift`, `PilotMailBridgeClient.swift`, `PilotMailSheets.swift` (includes adaptive Dark Mode `TodoEditorSheet`), `AttachFilePromptSheet.swift`.
-- **`PilotMapTests/PilotMapCoreTests.swift`** — 29 XCTest unit tests covering all 11 layouts (zero overlaps + 600-node perf), persistence, backward compatibility, undo/redo, search, SVG, `.docx`/`.xlsx`, PilotMail snapshots, resizable metadata, floating/callout/summary/split/merge/balance/tags, mixed layouts, templates, and canvas backgrounds.
+  - `OutlineView.swift` (filter-aware with property indicators), `MiniMapView.swift`, `GlobalSearchSheet.swift`, `ThemeEditorSheet.swift` (includes `CanvasBackgroundEditorSection`), `TemplatePickerSheet.swift`, `DocumentWorkbenchSheet.swift`, `DocumentLinkResolver.swift`, `AttachmentThumbnailCache.swift`, `PilotMailBridgeClient.swift`, `PilotMailSheets.swift` (includes adaptive Dark Mode `TodoEditorSheet`), `AttachFilePromptSheet.swift`.
+- **`PilotMapTests/PilotMapCoreTests.swift`** — 34 XCTest unit tests covering all 11 layouts (zero overlaps + 600-node perf), persistence, backward compatibility, undo/redo, search, SVG, `.docx`/`.xlsx`, PilotMail snapshots, resizable metadata, floating/callout/summary/split/merge/balance/tags, mixed layouts, templates, canvas backgrounds, custom properties, parent roll-ups, formulas & cycle/div-zero errors, SmartRules, and Power Filtering.
 
 ---
 

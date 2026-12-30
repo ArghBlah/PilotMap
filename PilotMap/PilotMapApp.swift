@@ -181,6 +181,15 @@ struct PilotMapApp: App {
                 Button("Toggle Task / Done") {
                     if let id = doc.primarySelectedID { doc.toggleTaskDone(for: id) }
                 }
+                Button("Properties & Formulas…") {
+                    doc.showInspector = true
+                    doc.inspectorTab = .data
+                }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                Button("SmartRules…") {
+                    doc.showSmartRulesSheet = true
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Embed Image…") { doc.attachImagePanel() }
                 Divider()
                 Button("Collapse / Expand Branch") { doc.toggleCollapse() }
@@ -225,6 +234,15 @@ struct PilotMapApp: App {
                 Button(doc.showMiniMap ? "Hide Mini-Map" : "Show Mini-Map") { doc.showMiniMap.toggle() }
                 Button(doc.showInspector ? "Hide Inspector" : "Show Inspector") { doc.showInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
+                Button(doc.sidebarMode == .index ? "Show Maps Sidebar" : "Show Map Index Sidebar") {
+                    doc.sidebarMode = (doc.sidebarMode == .index) ? .maps : .index
+                }
+                .keyboardShortcut("m", modifiers: [.command, .option])
+                Divider()
+                Button("Power Filter…") { doc.showFilterPopover = true }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                Button("Clear Power Filter") { doc.clearFilter() }
+                    .disabled(!doc.filterResult.isActive)
             }
         }
     }

@@ -1052,4 +1052,205 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertEqual(reloaded.background, bg)
         XCTAssertEqual(reloaded.nodes[b1]?.subLayout, .flowchart)
     }
+
+    // MARK: - v1.4.0 Tests (Phase L2: Properties, Roll-Ups, Formulas, SmartRules & Power Filtering)
+
+    func testCustomPropertiesPersistenceAndSearch() throws {
+        var map = MindMapData.blank(title: "Project Budget")
+        let a = map.addChild(to: map.rootID, title: "Design", preferredSide: .right)!
+        let b = map.addChild(to: map.rootID, title: "Engineering", preferredSide: .right)!
+
+        map.addProperty(TopicProperty(name: "Owner", type: .text, value: "Alice"), to: a)
+        map.addProperty(TopicProperty(name: "Budget", type: .currency, value: "1250", currencySymbol: "$"), to: a)
+        map.addProperty(TopicProperty(name: "Owner", type: .text, value: "Bob"), to: b)
+        map.addProperty(TopicProperty(name: "Notes Code", type: .text, value: "PX-900"), to: b)
+
+        // All property names deduplicated & sorted
+        XCTAssertEqual(map.allPropertyNames(), ["Budget", "Notes Code", "Owner"])
+
+        // Search finds by property name and value
+        let hitByVal = GlobalSearchEngine.search(query: "PX-900", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertEqual(hitByVal.first?.matchField, "Property")
+        XCTAssertEqual(hitByVal.first?.topicID, b)
+        XCTAssertEqual(hitByVal.first?.snippet, "Notes Code: PX-900")
+
+        // Merge preserves unique properties without overwriting existing names
+        let kept = try XCTUnwrap(map.mergeNodes([a, b], into: a))
+        let mergedNames = Set(map.nodes[kept]?.properties.map(\.name) ?? [])
+        XCTAssertEqual(mergedNames, ["Owner", "Budget", "Notes Code"])
+        XCTAssertEqual(map.nodes[kept]?.properties.first(where: { $0.name == "Owner" })?.value, "Alice")
+
+        // Persistence round-trip
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapL2Props-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let pkgURL = tempDir.appendingPathComponent("Props.pilotmap", isDirectory: true)
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.nodes[kept]?.properties.count, 3)
+
+        // Backward-compatible decode of legacy TopicNode without `properties`
+        let legacyNodeJSON = """
+        {"id":"00000000-0000-0000-0000-000000000099","title":"Legacy","childIDs":[],"isCollapsed":false}
+        """
+        let legacy = try JSONDecoder().decode(TopicNode.self, from: Data(legacyNodeJSON.utf8))
+        XCTAssertTrue(legacy.properties.isEmpty)
+    }
+
+    func testAutoCalcParentRollUpsAndCascading() throws {
+        var map = MindMapData.blank(title: "Rollup Test")
+        let phase1 = map.addChild(to: map.rootID, title: "Phase 1", preferredSide: .right)!
+        let phase2 = map.addChild(to: map.rootID, title: "Phase 2", preferredSide: .right)!
+        let t1 = map.addChild(to: phase1, title: "Task 1")!
+        let t2 = map.addChild(to: phase1, title: "Task 2")!
+        let t3 = map.addChild(to: phase2, title: "Task 3")!
+
+        map.addProperty(TopicProperty(name: "Cost", type: .currency, value: "400", currencySymbol: "$"), to: t1)
+        map.addProperty(TopicProperty(name: "Cost", type: .currency, value: "600", currencySymbol: "$"), to: t2)
+        map.addProperty(TopicProperty(name: "Cost", type: .currency, value: "1500", currencySymbol: "$"), to: t3)
+
+        // Phase 1 & Phase 2 roll up direct children
+        let p1Sum = TopicProperty(name: "Cost", type: .currency, rollupOp: .sum, rollupScope: .directChildren, currencySymbol: "$")
+        let p1Avg = TopicProperty(name: "AvgCost", type: .currency, rollupOp: .average, rollupScope: .directChildren, rollupSourceKey: "Cost", currencySymbol: "$")
+        let p1Min = TopicProperty(name: "MinCost", type: .currency, rollupOp: .min, rollupScope: .directChildren, rollupSourceKey: "Cost", currencySymbol: "$")
+        let p1Max = TopicProperty(name: "MaxCost", type: .currency, rollupOp: .max, rollupScope: .directChildren, rollupSourceKey: "Cost", currencySymbol: "$")
+        let p1Count = TopicProperty(name: "Items", type: .number, rollupOp: .count, rollupScope: .directChildren, rollupSourceKey: "Cost")
+        map.addProperty(p1Sum, to: phase1)
+        map.addProperty(p1Avg, to: phase1)
+        map.addProperty(p1Min, to: phase1)
+        map.addProperty(p1Max, to: phase1)
+        map.addProperty(p1Count, to: phase1)
+
+        map.addProperty(TopicProperty(name: "Cost", type: .currency, rollupOp: .sum, rollupScope: .directChildren, currencySymbol: "$"), to: phase2)
+
+        // Root rolls up direct children (cascades cleanly without double-counting)
+        let rootTotal = TopicProperty(name: "Cost", type: .currency, rollupOp: .sum, rollupScope: .directChildren, currencySymbol: "$")
+        map.addProperty(rootTotal, to: map.rootID)
+
+        let eval = FormulaEngine.evaluateAll(map: map)
+        XCTAssertEqual(eval.value(nodeID: phase1, propertyName: "Cost"), .number(1000))
+        XCTAssertEqual(eval.result(nodeID: phase1, propertyID: p1Sum.id)?.displayText, "$1,000")
+        XCTAssertEqual(eval.value(nodeID: phase1, propertyName: "AvgCost"), .number(500))
+        XCTAssertEqual(eval.value(nodeID: phase1, propertyName: "MinCost"), .number(400))
+        XCTAssertEqual(eval.value(nodeID: phase1, propertyName: "MaxCost"), .number(600))
+        XCTAssertEqual(eval.value(nodeID: phase1, propertyName: "Items"), .number(2))
+        XCTAssertEqual(eval.value(nodeID: phase2, propertyName: "Cost"), .number(1500))
+        XCTAssertEqual(eval.value(nodeID: map.rootID, propertyName: "Cost"), .number(2500))
+        XCTAssertEqual(eval.result(nodeID: map.rootID, propertyID: rootTotal.id)?.displayText, "$2,500")
+    }
+
+    func testSpreadsheetFormulasAndErrorHandling() throws {
+        var map = MindMapData.blank(title: "Formulas")
+        let item = map.addChild(to: map.rootID, title: "Widget", preferredSide: .right)!
+        let sub1 = map.addChild(to: item, title: "Sub 1")!
+        let sub2 = map.addChild(to: item, title: "Sub 2")!
+
+        map.addProperty(TopicProperty(name: "Qty", type: .number, value: "4"), to: item)
+        map.addProperty(TopicProperty(name: "Price", type: .currency, value: "25.50"), to: item)
+        map.addProperty(TopicProperty(name: "Total", type: .formula, formula: "=[Qty] * [Price] + 10"), to: item)
+        map.addProperty(TopicProperty(name: "Tier", type: .formula, formula: "=IF([Total] > 100, \"High\", \"Low\")"), to: item)
+        map.addProperty(TopicProperty(name: "DivZero", type: .formula, formula: "=[Price] / 0"), to: item)
+        map.addProperty(TopicProperty(name: "ChildSum", type: .formula, formula: "=SUM(CHILDREN.[Score])"), to: item)
+        map.addProperty(TopicProperty(name: "Rounded", type: .formula, formula: "=ROUND(AVG(CHILDREN.[Score]), 1)"), to: item)
+        map.addProperty(TopicProperty(name: "Label", type: .formula, formula: "=CONCAT([Tier], \"-\", [ChildrenCount])"), to: item)
+        map.addProperty(TopicProperty(name: "FromParent", type: .formula, formula: "=PARENT.[Qty] * 2"), to: sub1)
+
+        map.addProperty(TopicProperty(name: "Score", type: .number, value: "10"), to: sub1)
+        map.addProperty(TopicProperty(name: "Score", type: .number, value: "15"), to: sub2)
+
+        // Circular reference test
+        map.addProperty(TopicProperty(name: "A", type: .formula, formula: "=[B] + 1"), to: map.rootID)
+        map.addProperty(TopicProperty(name: "B", type: .formula, formula: "=[A] + 1"), to: map.rootID)
+
+        let eval = FormulaEngine.evaluateAll(map: map)
+        XCTAssertEqual(eval.value(nodeID: item, propertyName: "Total"), .number(112))
+        XCTAssertEqual(eval.value(nodeID: item, propertyName: "Tier"), .text("High"))
+        XCTAssertEqual(eval.value(nodeID: item, propertyName: "DivZero"), .error("#DIV/0!"))
+        XCTAssertEqual(eval.value(nodeID: item, propertyName: "ChildSum"), .number(25))
+        XCTAssertEqual(eval.value(nodeID: item, propertyName: "Rounded"), .number(12.5))
+        XCTAssertEqual(eval.value(nodeID: item, propertyName: "Label"), .text("High-2"))
+        XCTAssertEqual(eval.value(nodeID: sub1, propertyName: "FromParent"), .number(8))
+        XCTAssertEqual(eval.value(nodeID: map.rootID, propertyName: "A"), .error("#CYCLE!"))
+    }
+
+    func testSmartRulesEvaluationPresetsAndPersistence() throws {
+        var map = MindMapData.blank(title: "SmartRules Map")
+        let overdue = map.addChild(to: map.rootID, title: "Late Invoice", preferredSide: .right)!
+        let bigBudget = map.addChild(to: map.rootID, title: "Server Upgrade", preferredSide: .right)!
+        map.setTask(TaskInfo(isDone: false, dueDate: Date(timeIntervalSinceNow: -86400)), on: [overdue])
+        map.addProperty(TopicProperty(name: "Budget", type: .currency, value: "2500"), to: bigBudget)
+
+        // Add built-in presets
+        XCTAssertGreaterThanOrEqual(SmartRulesEngine.starterPresets.count, 4)
+        for preset in SmartRulesEngine.starterPresets {
+            map.addSmartRule(preset)
+        }
+
+        let eval = FormulaEngine.evaluateAll(map: map)
+        let rulesResult = SmartRulesEngine.evaluate(map: map, evaluation: eval)
+
+        let effOverdue = rulesResult.effectiveNode(map.nodes[overdue]!)
+        XCTAssertEqual(effOverdue.style?.fillHex, "#FEE2E2")
+        XCTAssertTrue(effOverdue.icons.contains("flag.red"))
+        // Original node remains untouched (non-destructive)
+        XCTAssertNil(map.nodes[overdue]?.style?.fillHex)
+
+        let effBudget = rulesResult.effectiveNode(map.nodes[bigBudget]!)
+        XCTAssertEqual(effBudget.style?.fillHex, "#FFEDD5")
+        XCTAssertTrue(effBudget.icons.contains("warning"))
+
+        // Permanent bake writes style & icon onto the node
+        map.applySmartRulesPermanently(evaluation: eval)
+        XCTAssertEqual(map.nodes[overdue]?.style?.fillHex, "#FEE2E2")
+        XCTAssertTrue(map.nodes[overdue]?.icons.contains("flag.red") == true)
+
+        // Round-trip persistence
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapRules-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let pkgURL = tempDir.appendingPathComponent("Rules.pilotmap", isDirectory: true)
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.smartRules.count, SmartRulesEngine.starterPresets.count)
+    }
+
+    func testPowerFilteringShowFadeHideAndLayout() throws {
+        var map = MindMapData.blank(title: "Filter Map")
+        let parent = map.addChild(to: map.rootID, title: "Department", preferredSide: .right)!
+        let match = map.addChild(to: parent, title: "Target Item")!
+        let other = map.addChild(to: parent, title: "Other Item")!
+        map.addTag("#urgent", to: [match])
+        map.addProperty(TopicProperty(name: "Cost", type: .number, value: "500"), to: match)
+
+        let eval = FormulaEngine.evaluateAll(map: map)
+        var criteria = MapFilterCriteria()
+        criteria.selectedTags = ["#urgent"]
+
+        // Show mode keeps match + ancestors (parent & root), hides `other`
+        let showRes = MapFilterEngine.evaluate(map: map, criteria: criteria, mode: .show, enabled: true, evaluation: eval)
+        XCTAssertTrue(showRes.isActive)
+        XCTAssertEqual(showRes.matchingIDs, [match])
+        XCTAssertEqual(showRes.hiddenIDs, [other])
+        XCTAssertTrue(showRes.dimmedIDs.isEmpty)
+
+        let showLayout = LayoutEngine.computeLayout(for: map, hiddenNodeIDs: showRes.hiddenIDs)
+        XCTAssertNotNil(showLayout.nodes[map.rootID])
+        XCTAssertNotNil(showLayout.nodes[parent])
+        XCTAssertNotNil(showLayout.nodes[match])
+        XCTAssertNil(showLayout.nodes[other])
+
+        // Fade mode keeps all visible, dims non-matches
+        let fadeRes = MapFilterEngine.evaluate(map: map, criteria: criteria, mode: .fade, enabled: true, evaluation: eval)
+        XCTAssertTrue(fadeRes.hiddenIDs.isEmpty)
+        XCTAssertTrue(fadeRes.dimmedIDs.contains(other))
+        XCTAssertFalse(fadeRes.dimmedIDs.contains(match))
+
+        // Hide mode hides matches while protecting root
+        let hideRes = MapFilterEngine.evaluate(map: map, criteria: criteria, mode: .hide, enabled: true, evaluation: eval)
+        XCTAssertEqual(hideRes.hiddenIDs, [match])
+        let hideLayout = LayoutEngine.computeLayout(for: map, hiddenNodeIDs: hideRes.hiddenIDs)
+        XCTAssertNil(hideLayout.nodes[match])
+        XCTAssertNotNil(hideLayout.nodes[other])
+        XCTAssertNotNil(hideLayout.nodes[map.rootID])
+    }
 }

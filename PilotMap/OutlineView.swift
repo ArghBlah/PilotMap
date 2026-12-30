@@ -22,8 +22,10 @@ struct OutlineView: View {
         var result: [OutlineRowData] = []
         var visited = Set<UUID>()
         func walk(_ id: UUID, depth: Int) {
-            guard !visited.contains(id), let node = controller.map.nodes[id] else { return }
+            guard !visited.contains(id), let rawNode = controller.map.nodes[id] else { return }
+            if id != controller.map.rootID && controller.filterResult.hiddenIDs.contains(id) { return }
             visited.insert(id)
+            let node = controller.smartRulesResult.effectiveNode(rawNode)
             let hasKids = !node.childIDs.isEmpty
             let hidden = controller.map.hiddenDescendantCount(of: id)
             let colorIdx = controller.map.effectiveBranchColorIndex(of: id)
@@ -203,6 +205,21 @@ struct OutlineView: View {
                     if !row.node.calendarEvents.isEmpty {
                         Image(systemName: "calendar").foregroundStyle(.purple).help("\(row.node.calendarEvents.count) linked calendar event(s)")
                     }
+                    if !row.node.properties.isEmpty {
+                        let firstText = row.node.properties.first.flatMap { p in
+                            controller.propertyEvaluation.result(nodeID: row.id, propertyID: p.id)?.displayText
+                        }
+                        HStack(spacing: 2) {
+                            Image(systemName: "tablecells")
+                            if row.node.properties.count == 1, let firstText, !firstText.isEmpty {
+                                Text(firstText).lineLimit(1)
+                            } else {
+                                Text("\(row.node.properties.count)")
+                            }
+                        }
+                        .foregroundStyle(.teal)
+                        .help("\(row.node.properties.count) custom propert\(row.node.properties.count == 1 ? "y" : "ies")")
+                    }
                 }
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
@@ -239,6 +256,7 @@ struct OutlineView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(isDropTarget ? Color.accentColor : Color.clear, lineWidth: 1.5)
         )
+        .opacity(controller.filterResult.dimmedIDs.contains(row.id) ? 0.28 : 1.0)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             controller.beginEditing(row.id)
