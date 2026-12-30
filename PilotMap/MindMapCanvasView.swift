@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import QuickLookUI
 import PilotMapCore
 
 struct MindMapCanvasView: NSViewRepresentable {
@@ -70,6 +71,8 @@ final class MindMapCanvasNSView: NSView {
     private var preMarqueeSelection: Set<UUID>? = nil
 
     private var trackingArea: NSTrackingArea?
+    private var thumbnailObserver: NSObjectProtocol?
+    private var quickLookPreviewURL: URL?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -78,12 +81,32 @@ final class MindMapCanvasNSView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         registerForDraggedTypes([.fileURL, .tiff, .png])
+        thumbnailObserver = NotificationCenter.default.addObserver(
+            forName: .pilotMapThumbnailDidLoad,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.needsDisplay = true
+        }
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         wantsLayer = true
         registerForDraggedTypes([.fileURL, .tiff, .png])
+        thumbnailObserver = NotificationCenter.default.addObserver(
+            forName: .pilotMapThumbnailDidLoad,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.needsDisplay = true
+        }
+    }
+
+    deinit {
+        if let obs = thumbnailObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
     }
 
     override func updateTrackingAreas() {
@@ -317,6 +340,8 @@ final class MindMapCanvasNSView: NSView {
             selectedIDs: controller.selectedIDs,
             primarySelectedID: controller.primarySelectedID,
             selectedRelationshipID: controller.selectedRelationshipID,
+            selectedAttachmentID: controller.selectedAttachmentID,
+            selectedHeroImageNodeID: controller.selectedHeroImageNodeID,
             hoveredNodeID: hoveredNodeID,
             hoveredBadgeID: hoveredBadgeID,
             editingNodeID: controller.editingNodeID,
@@ -620,19 +645,63 @@ final class MindMapCanvasNSView: NSView {
                     controller.inspectorTab = .notes
                     return
                 }
-                if let fb = zones.filesBadgeRect, fb.contains(cp), let node = controller.map.nodes[nodeID], !node.attachments.isEmpty {
+                // Attachment thumbnails: single-click selects (no auto Quick Look), double-click opens workbench
+                if let (attID, _) = zones.attachmentThumbRects.first(where: { $0.value.contains(cp) }),
+                   let node = controller.map.nodes[nodeID],
+                   let att = node.attachments.first(where: { $0.id == attID }) {
                     controller.select(nodeID)
-                    if node.attachments.count == 1 {
-                        let att = node.attachments[0]
+                    controller.selectAttachment(attID, on: nodeID)
+                    if event.clickCount == 2 {
                         if controller.resolveAttachment(att, on: nodeID).isAvailable {
                             controller.openDocumentWorkbench(for: att, on: nodeID)
                         } else {
                             controller.showInspector = true
                             controller.inspectorTab = .files
                         }
+                    }
+                    needsDisplay = true
+                    return
+                }
+                if let ov = zones.overflowFilesRect, ov.contains(cp) {
+                    controller.select(nodeID)
+                    controller.showInspector = true
+                    controller.inspectorTab = .files
+                    return
+                }
+                // Hero banner image: single-click selects for Spacebar Quick Look
+                if let hr = zones.heroImageRect, hr.contains(cp) {
+                    controller.select(nodeID)
+                    controller.selectHeroImage(on: nodeID)
+                    needsDisplay = true
+                    return
+                }
+                if let eb = zones.emailsBadgeRect, eb.contains(cp), let node = controller.map.nodes[nodeID], !node.emails.isEmpty {
+                    controller.select(nodeID)
+                    if node.emails.count == 1 {
+                        controller.openEmailReader(for: node.emails[0], on: nodeID)
                     } else {
                         controller.showInspector = true
                         controller.inspectorTab = .files
+                    }
+                    return
+                }
+                if let fb = zones.foldersBadgeRect, fb.contains(cp), let node = controller.map.nodes[nodeID], !node.mailFolders.isEmpty {
+                    controller.select(nodeID)
+                    if node.mailFolders.count == 1 {
+                        controller.openMailFolderBrowser(for: node.mailFolders[0], on: nodeID)
+                    } else {
+                        controller.showInspector = true
+                        controller.inspectorTab = .files
+                    }
+                    return
+                }
+                if let cb = zones.calendarBadgeRect, cb.contains(cp), let node = controller.map.nodes[nodeID], !node.calendarEvents.isEmpty {
+                    controller.select(nodeID)
+                    if node.calendarEvents.count == 1 {
+                        controller.openCalendarEventInPilotMail(node.calendarEvents[0])
+                    } else {
+                        controller.showInspector = true
+                        controller.inspectorTab = .task
                     }
                     return
                 }
@@ -664,6 +733,7 @@ final class MindMapCanvasNSView: NSView {
             } else {
                 controller.primarySelectedID = nodeID
                 controller.selectedRelationshipID = nil
+                controller.clearPreviewSelection()
             }
 
             if nodeID != controller.map.rootID {
@@ -910,7 +980,14 @@ final class MindMapCanvasNSView: NSView {
 
         if event.keyCode == 49 { // Space
             if mods.contains(.option) { controller.toggleCollapse(); return }
-            if !mods.contains(.command) && !mods.contains(.control) { controller.beginEditing(); return }
+            if !mods.contains(.command) && !mods.contains(.control) {
+                if let url = controller.selectedQuickLookURL() {
+                    toggleQuickLookPanel(for: url)
+                    return
+                }
+                controller.beginEditing()
+                return
+            }
         }
 
         switch event.keyCode {
@@ -969,6 +1046,8 @@ final class MindMapCanvasNSView: NSView {
             taskItem.target = self
             let noteItem = menu.addItem(withTitle: "Open Notes", action: #selector(ctxOpenNotes), keyEquivalent: "")
             noteItem.target = self
+            let mailItem = menu.addItem(withTitle: "Attach from PilotMail…", action: #selector(ctxAttachPilotMail), keyEquivalent: "")
+            mailItem.target = self
 
             menu.addItem(.separator())
             if !isRoot {
@@ -1015,6 +1094,7 @@ final class MindMapCanvasNSView: NSView {
     @objc private func ctxFormatPainter() { controller?.toggleFormatPainter() }
     @objc private func ctxToggleTask() { if let id = controller?.primarySelectedID { controller?.toggleTaskDone(for: id) } }
     @objc private func ctxOpenNotes() { controller?.showInspector = true; controller?.inspectorTab = .notes }
+    @objc private func ctxAttachPilotMail() { controller?.showPilotMailPicker = true }
     @objc private func ctxDuplicate() { controller?.duplicateSelected() }
     @objc private func ctxCopy() { controller?.copySelectedToPasteboard() }
     @objc private func ctxPaste() { controller?.pasteFromPasteboard() }
@@ -1022,4 +1102,43 @@ final class MindMapCanvasNSView: NSView {
     @objc private func ctxDeleteRel() { if let rid = controller?.selectedRelationshipID { controller?.deleteRelationship(rid) } }
     @objc private func ctxFit() { fitToWindow() }
     @objc private func ctxResetZoom() { controller?.resetZoom(); needsDisplay = true }
+
+    // MARK: - Quick Look Preview Panel (Spacebar on Selected Thumbnail)
+
+    private func toggleQuickLookPanel(for url: URL) {
+        guard let panel = QLPreviewPanel.shared() else { return }
+        if QLPreviewPanel.sharedPreviewPanelExists() && panel.isVisible && quickLookPreviewURL == url {
+            panel.orderOut(nil)
+            return
+        }
+        quickLookPreviewURL = url
+        panel.dataSource = self
+        panel.delegate = self
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        true
+    }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = self
+        panel.delegate = self
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+        panel.delegate = nil
+    }
+}
+
+extension MindMapCanvasNSView: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        quickLookPreviewURL != nil ? 1 : 0
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        quickLookPreviewURL as NSURL?
+    }
 }

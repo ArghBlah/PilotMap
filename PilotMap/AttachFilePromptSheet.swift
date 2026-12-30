@@ -75,8 +75,8 @@ struct AttachFilePromptSheet: View {
             VStack(spacing: 10) {
                 optionButton(
                     title: "Link File\(drop.urls.count > 1 ? "s" : "") (Keep in Place)",
-                    subtitle: "Stores a smart Mac link — ideal for large files or USB/network drives. Won't open on iPhone when away from home.",
-                    icon: "link",
+                    subtitle: "Shows a small thumbnail with a paperclip badge indicating a link. Ideal for large files or USB/network drives (won't open on iPhone when away from home).",
+                    icon: "paperclip",
                     tint: .blue
                 ) {
                     dismiss()
@@ -86,7 +86,7 @@ struct AttachFilePromptSheet: View {
                 if !containsDirectory {
                     optionButton(
                         title: "Embed in Map Folder",
-                        subtitle: "Copies the file inside this .pilotmap bundle so it travels with Dropbox and stays accessible on iPhone.",
+                        subtitle: "Copies the file inside this .pilotmap bundle and shows a small thumbnail (no paperclip). Travels with Dropbox to iPhone.",
                         icon: "tray.and.arrow.down.fill",
                         tint: .green
                     ) {
@@ -97,8 +97,8 @@ struct AttachFilePromptSheet: View {
 
                 if isSingleImage {
                     optionButton(
-                        title: "Embed as Topic Thumbnail Image",
-                        subtitle: "Displays this image directly inside the topic card on the mind map.",
+                        title: "Embed as Large Banner Image",
+                        subtitle: "Displays this image large above/beside the topic title. Click it and press Space for Quick Look.",
                         icon: "photo",
                         tint: .purple
                     ) {

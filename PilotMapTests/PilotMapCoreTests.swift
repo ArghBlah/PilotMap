@@ -615,4 +615,106 @@ final class PilotMapCoreTests: XCTestCase {
         proc.waitUntilExit()
         XCTAssertEqual(proc.terminationStatus, 0)
     }
+
+    // MARK: - v0.4.0 Tests (PilotMail Integration)
+
+    func testEmailSnapshotSaveLoadAndTopicMutations() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapMail-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (pkgURL, created) = try MapPackageStore.createNewMap(named: "Mail Map", in: tempDir)
+        var map = created
+        let topic = map.addChild(to: map.rootID, title: "Client Thread")!
+
+        let snap = EmailSnapshotPackage(
+            conversationKey: "me@example.com|thread-1",
+            account: "me@example.com",
+            subject: "Q1 Contract",
+            messages: [
+                EmailSnapshotMessage(
+                    id: "m1",
+                    from: "Alice <alice@example.com>",
+                    to: "me@example.com",
+                    subject: "Q1 Contract",
+                    textBody: "Please review the attached terms.",
+                    htmlBody: "<p>Please review the attached terms.</p>",
+                    attachmentNames: ["Terms.docx"],
+                    messageIDHeader: "<msg-1@example.com>"
+                )
+            ]
+        )
+
+        let relPath = try MapPackageStore.saveEmailSnapshot(snap, in: pkgURL)
+        XCTAssertTrue(relPath.hasPrefix("emails/"))
+        let loadedSnap = try MapPackageStore.loadEmailSnapshot(relativePath: relPath, in: pkgURL)
+        XCTAssertEqual(loadedSnap.subject, "Q1 Contract")
+        XCTAssertEqual(loadedSnap.messages.first?.attachmentNames, ["Terms.docx"])
+
+        let emailRef = EmbeddedEmailRef(
+            conversationKey: snap.conversationKey,
+            account: snap.account,
+            subject: snap.subject,
+            fromName: "Alice",
+            fromAddress: "alice@example.com",
+            snippet: "Please review the attached terms.",
+            snapshotRelativePath: relPath,
+            messageIDHeader: "<msg-1@example.com>",
+            messageCount: 1,
+            hasAttachments: true
+        )
+        map.addEmail(emailRef, to: topic)
+        let folderRef = LinkedMailFolderRef(account: "me@example.com", name: "Clients", path: "Work/Clients", isLabel: true)
+        map.addMailFolder(folderRef, to: topic)
+        let eventRef = LinkedCalendarEventRef(
+            eventID: "evt-1",
+            seriesKey: "series-1",
+            linkWholeSeries: true,
+            account: "me@example.com",
+            calendarID: "primary",
+            calendarName: "Work",
+            title: "Weekly Sync",
+            start: Date(),
+            end: Date().addingTimeInterval(3600)
+        )
+        map.addCalendarEvent(eventRef, to: topic)
+        try MapPackageStore.save(map, to: pkgURL)
+
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.nodes[topic]?.emails.count, 1)
+        XCTAssertEqual(reloaded.nodes[topic]?.mailFolders.count, 1)
+        XCTAssertEqual(reloaded.nodes[topic]?.calendarEvents.count, 1)
+        XCTAssertEqual(reloaded.nodes[topic]?.calendarEvents.first?.linkWholeSeries, true)
+
+        var mutated = reloaded
+        mutated.removeEmail(emailRef.id, from: topic)
+        mutated.removeMailFolder(folderRef.id, from: topic)
+        mutated.removeCalendarEvent(eventRef.id, from: topic)
+        XCTAssertTrue(mutated.nodes[topic]!.emails.isEmpty)
+        XCTAssertTrue(mutated.nodes[topic]!.mailFolders.isEmpty)
+        XCTAssertTrue(mutated.nodes[topic]!.calendarEvents.isEmpty)
+    }
+
+    func testGlobalSearchMatchesEmailsFoldersAndCalendar() {
+        var map = MindMapData.blank(title: "Project")
+        let t1 = map.addChild(to: map.rootID, title: "Alpha")!
+        let t2 = map.addChild(to: map.rootID, title: "Beta")!
+        let t3 = map.addChild(to: map.rootID, title: "Gamma")!
+
+        map.addEmail(EmbeddedEmailRef(conversationKey: "k1", subject: "Invoice #9941", fromName: "Billing"), to: t1)
+        map.addMailFolder(LinkedMailFolderRef(account: "a@b.com", name: "Tax Receipts", path: "Finance/Tax Receipts", isLabel: true), to: t2)
+        map.addCalendarEvent(LinkedCalendarEventRef(eventID: "e1", calendarName: "Personal", title: "Dentist Appointment", start: Date(), end: Date().addingTimeInterval(1800)), to: t3)
+
+        let emailHits = GlobalSearchEngine.search(query: "9941", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertEqual(emailHits.first?.matchField, "Email")
+        XCTAssertEqual(emailHits.first?.topicID, t1)
+
+        let folderHits = GlobalSearchEngine.search(query: "receipts", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertEqual(folderHits.first?.matchField, "Mail Folder")
+        XCTAssertEqual(folderHits.first?.topicID, t2)
+
+        let calHits = GlobalSearchEngine.search(query: "dentist", activeMap: map, activeURL: nil, libraryEntries: [])
+        XCTAssertEqual(calHits.first?.matchField, "Calendar")
+        XCTAssertEqual(calHits.first?.topicID, t3)
+    }
 }

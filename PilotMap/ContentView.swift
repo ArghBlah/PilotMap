@@ -98,6 +98,11 @@ struct ContentView: View {
                 }
                 .help("Choose Map Theme or open Theme Editor")
 
+                Button { doc.showPilotMailPicker = true } label: {
+                    Label("PilotMail", systemImage: "envelope.badge.person.crop")
+                }
+                .help("Embed emails, link folders, sync to-dos & calendar events from PilotMail")
+
                 Divider()
 
                 Menu {
@@ -177,6 +182,17 @@ struct ContentView: View {
         }
         .sheet(item: Bindable(doc).activeWorkbench) { wb in
             DocumentWorkbenchSheet(workbench: wb, packageURL: doc.packageURL)
+        }
+        .sheet(isPresented: Bindable(doc).showPilotMailPicker) {
+            PilotMailPickerSheet(controller: doc)
+        }
+        .sheet(item: Bindable(doc).activeEmailReader) { reader in
+            EmailReaderSheet(reader: reader, packageURL: doc.packageURL) {
+                doc.openEmailInPilotMail(reader.emailRef)
+            }
+        }
+        .sheet(item: Bindable(doc).activeMailFolderBrowser) { browser in
+            MailFolderBrowserSheet(controller: doc, browser: browser)
         }
         .alert("PilotMap", isPresented: Binding(
             get: { library.lastError != nil },

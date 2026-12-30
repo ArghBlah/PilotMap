@@ -63,6 +63,13 @@ final class MapDocumentController {
     var searchCurrentMapOnly: Bool = false
     var pendingFileDrop: PendingFileDrop?
     var activeWorkbench: ActiveDocumentWorkbench?
+    var showPilotMailPicker: Bool = false
+    var activeEmailReader: ActiveEmailReader?
+    var activeMailFolderBrowser: ActiveMailFolderBrowser?
+
+    // Thumbnail / Hero Image selection for Spacebar Quick Look
+    var selectedAttachmentID: UUID?
+    var selectedHeroImageNodeID: UUID?
 
     // Interactive modes
     var isConnectingRelationship: Bool = false
@@ -102,6 +109,11 @@ final class MapDocumentController {
         self.selectedIDs = [map.rootID]
         self.primarySelectedID = map.rootID
         self.recomputeLayout()
+        PilotMailBridgeClient.shared.onBridgeDidChange = { [weak self] in
+            Task { @MainActor in
+                await self?.syncLinkedTodosWithPilotMail()
+            }
+        }
     }
 
     var activeTheme: MapTheme {
@@ -137,6 +149,8 @@ final class MapDocumentController {
         map = newMap
         packageURL = url
         selectedRelationshipID = nil
+        selectedAttachmentID = nil
+        selectedHeroImageNodeID = nil
         isConnectingRelationship = false
         relationshipSourceID = nil
         editingNodeID = nil
@@ -157,6 +171,7 @@ final class MapDocumentController {
             layoutVersion &+= 1
             requestFitToWindow()
         }
+        Task { await syncLinkedTodosWithPilotMail() }
     }
 
     // MARK: - Undo / Redo Core
@@ -221,6 +236,8 @@ final class MapDocumentController {
     func select(_ id: UUID, extending: Bool = false) {
         guard map.nodes[id] != nil else { return }
         selectedRelationshipID = nil
+        selectedAttachmentID = nil
+        selectedHeroImageNodeID = nil
         if extending {
             if selectedIDs.contains(id) {
                 if selectedIDs.count > 1 {
@@ -241,8 +258,46 @@ final class MapDocumentController {
 
     func selectRelationship(_ id: UUID) {
         guard map.relationships.contains(where: { $0.id == id }) else { return }
+        selectedAttachmentID = nil
+        selectedHeroImageNodeID = nil
         selectedRelationshipID = id
         showInspector = true
+    }
+
+    func selectAttachment(_ attachmentID: UUID, on nodeID: UUID) {
+        selectedAttachmentID = attachmentID
+        selectedHeroImageNodeID = nil
+        selectedRelationshipID = nil
+        selectedIDs = [nodeID]
+        primarySelectedID = nodeID
+    }
+
+    func selectHeroImage(on nodeID: UUID) {
+        selectedHeroImageNodeID = nodeID
+        selectedAttachmentID = nil
+        selectedRelationshipID = nil
+        selectedIDs = [nodeID]
+        primarySelectedID = nodeID
+    }
+
+    func clearPreviewSelection() {
+        selectedAttachmentID = nil
+        selectedHeroImageNodeID = nil
+    }
+
+    func selectedQuickLookURL() -> URL? {
+        if let attID = selectedAttachmentID,
+           let nodeID = primarySelectedID,
+           let att = map.nodes[nodeID]?.attachments.first(where: { $0.id == attID }) {
+            return DocumentLinkResolver.resolve(att, packageURL: packageURL).availability.url
+        }
+        if let heroNodeID = selectedHeroImageNodeID,
+           let fileName = map.nodes[heroNodeID]?.image?.assetFileName,
+           let pkg = packageURL {
+            let url = MapPackageStore.assetURL(for: fileName, in: pkg)
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        }
+        return nil
     }
 
     func focusTopic(_ id: UUID) {
@@ -266,6 +321,8 @@ final class MapDocumentController {
 
     func setSelection(_ ids: Set<UUID>, primary: UUID? = nil) {
         selectedRelationshipID = nil
+        selectedAttachmentID = nil
+        selectedHeroImageNodeID = nil
         let valid = ids.filter { map.nodes[$0] != nil }
         if valid.isEmpty {
             selectedIDs = [map.rootID]
@@ -284,6 +341,8 @@ final class MapDocumentController {
 
     func selectAll() {
         selectedRelationshipID = nil
+        selectedAttachmentID = nil
+        selectedHeroImageNodeID = nil
         let visible = Set(map.visibleNodeIDs())
         selectedIDs = visible
         if primarySelectedID == nil || !visible.contains(primarySelectedID!) {
@@ -295,6 +354,8 @@ final class MapDocumentController {
         cancelConnectingRelationship()
         cancelFormatPainter()
         selectedRelationshipID = nil
+        selectedAttachmentID = nil
+        selectedHeroImageNodeID = nil
         if let primary = primarySelectedID, map.nodes[primary] != nil {
             selectedIDs = [primary]
         } else {
@@ -841,11 +902,292 @@ final class MapDocumentController {
         performMutation(actionName: actionName) { m in
             m.setTask(task, on: targets)
         }
+        if let task, task.pilotMailTodoID != nil, let first = targets.first {
+            Task { await pushTaskToPilotMail(nodeID: first) }
+        }
     }
 
     func toggleTaskDone(for nodeID: UUID) {
         performMutation(actionName: "Toggle Task") { m in
             m.toggleTaskDone(on: nodeID)
+        }
+        if map.nodes[nodeID]?.task?.pilotMailTodoID != nil {
+            Task { await pushTaskToPilotMail(nodeID: nodeID) }
+        }
+    }
+
+    // MARK: - PilotMail Integration
+
+    private func deepLinkURLString(for topicID: UUID) -> String {
+        "pilotmap://open?map=\(map.id.uuidString)&topic=\(topicID.uuidString)"
+    }
+
+    func embedEmailFromPilotMail(_ summary: PilotMailEmailSummaryDTO, to nodeID: UUID) async {
+        do {
+            let snapshot = try await PilotMailBridgeClient.shared.fetchEmailSnapshot(key: summary.key, messageID: summary.messageIDHeader)
+            var relPath: String? = nil
+            if let pkg = packageURL {
+                relPath = try MapPackageStore.saveEmailSnapshot(snapshot, in: pkg)
+            }
+            let ref = EmbeddedEmailRef(
+                conversationKey: snapshot.conversationKey,
+                account: snapshot.account,
+                subject: summary.subject.isEmpty ? snapshot.subject : summary.subject,
+                fromName: summary.fromName,
+                fromAddress: summary.fromAddress,
+                date: summary.date,
+                snippet: summary.snippet,
+                snapshotRelativePath: relPath,
+                messageIDHeader: snapshot.messages.last?.messageIDHeader ?? summary.messageIDHeader,
+                folderHint: summary.folderHint,
+                messageCount: max(summary.messageCount, snapshot.messages.count),
+                hasAttachments: snapshot.messages.contains { !$0.attachmentNames.isEmpty }
+            )
+            performMutation(actionName: "Embed Email") { m in
+                m.addEmail(ref, to: nodeID)
+            }
+        } catch {
+            onError?("Could not embed email snapshot: \(error.localizedDescription)")
+        }
+    }
+
+    func embedEmailAsNewChild(_ summary: PilotMailEmailSummaryDTO, parentID: UUID) async {
+        var newID: UUID?
+        let title = summary.subject.isEmpty ? "(No Subject)" : summary.subject
+        performMutation(actionName: "Add Email Subtopic") { m in
+            newID = m.addChild(to: parentID, title: title)
+        }
+        if let newID {
+            await embedEmailFromPilotMail(summary, to: newID)
+        }
+    }
+
+    func openEmailReader(for email: EmbeddedEmailRef, on nodeID: UUID) {
+        activeEmailReader = ActiveEmailReader(emailRef: email, nodeID: nodeID)
+    }
+
+    func openEmailInPilotMail(_ email: EmbeddedEmailRef) {
+        Task {
+            let ok = await PilotMailBridgeClient.shared.openInPilotMail(
+                kind: "email",
+                key: email.conversationKey,
+                messageIDHeader: email.messageIDHeader,
+                title: email.subject
+            )
+            if !ok {
+                onError?("Could not open email in PilotMail. Make sure PilotMail is running with the latest build.")
+            }
+        }
+    }
+
+    func removeEmail(_ emailID: UUID, from nodeID: UUID) {
+        performMutation(actionName: "Remove Email") { m in
+            m.removeEmail(emailID, from: nodeID)
+        }
+    }
+
+    func attachMailFolder(_ dto: PilotMailFolderDTO, to nodeID: UUID) {
+        let ref = LinkedMailFolderRef(
+            account: dto.account,
+            name: dto.name,
+            path: dto.path,
+            isLabel: dto.isLabel
+        )
+        performMutation(actionName: "Link Mail Folder") { m in
+            m.addMailFolder(ref, to: nodeID)
+        }
+    }
+
+    func openMailFolderBrowser(for folder: LinkedMailFolderRef, on nodeID: UUID) {
+        activeMailFolderBrowser = ActiveMailFolderBrowser(folder: folder, nodeID: nodeID)
+    }
+
+    func openMailFolderInPilotMail(_ folder: LinkedMailFolderRef) {
+        Task {
+            let ok = await PilotMailBridgeClient.shared.openInPilotMail(kind: "folder", account: folder.account, folderPath: folder.path)
+            if !ok {
+                onError?("Could not reach PilotMail. Make sure PilotMail is running.")
+            }
+        }
+    }
+
+    func removeMailFolder(_ folderID: UUID, from nodeID: UUID) {
+        performMutation(actionName: "Remove Mail Folder") { m in
+            m.removeMailFolder(folderID, from: nodeID)
+        }
+    }
+
+    func createAndLinkPilotMailTodo(title: String, to nodeID: UUID) async {
+        let existingTask = map.nodes[nodeID]?.task
+        let priorityNum: Int = {
+            switch existingTask?.priority {
+            case 1: return 2 // high
+            case 3: return 0 // low
+            default: return 1 // normal
+            }
+        }()
+        do {
+            let created = try await PilotMailBridgeClient.shared.upsertTodo(
+                title: title,
+                notes: map.nodes[nodeID]?.notesMarkdown ?? "",
+                priority: priorityNum,
+                dueDate: existingTask?.dueDate,
+                done: existingTask?.isDone ?? false
+            )
+            var t = existingTask ?? TaskInfo(isDone: created.done, progress: created.done ? 100 : 0)
+            t.pilotMailTodoID = created.id
+            t.pilotMailTodoTitle = created.title
+            t.isDone = created.done
+            t.progress = created.done ? 100 : (t.progress ?? 0)
+            performMutation(actionName: "Link PilotMail To-Do") { m in
+                m.setTask(t, on: [nodeID])
+            }
+            let topicTitle = map.nodes[nodeID]?.title ?? title
+            await PilotMailBridgeClient.shared.registerBackLink(PilotMailBackLinkDTO(
+                kind: "todo",
+                targetID: created.id,
+                seriesKey: nil,
+                mapTitle: map.title,
+                topicID: nodeID.uuidString,
+                topicTitle: topicTitle,
+                deepLinkURL: deepLinkURLString(for: nodeID)
+            ))
+        } catch {
+            onError?("Could not create PilotMail to-do: \(error.localizedDescription)")
+        }
+    }
+
+    func linkExistingPilotMailTodo(_ dto: PilotMailTodoDTO, to nodeID: UUID) {
+        var t = map.nodes[nodeID]?.task ?? TaskInfo()
+        t.pilotMailTodoID = dto.id
+        t.pilotMailTodoTitle = dto.title
+        t.isDone = dto.done
+        t.progress = dto.done ? 100 : (t.progress == 100 ? 0 : (t.progress ?? 0))
+        if let due = dto.dueDate { t.dueDate = due }
+        t.priority = (dto.priority == 2) ? 1 : (dto.priority == 0 ? 3 : 2)
+        performMutation(actionName: "Link PilotMail To-Do") { m in
+            m.setTask(t, on: [nodeID])
+        }
+        let topicTitle = map.nodes[nodeID]?.title ?? dto.title
+        Task {
+            await PilotMailBridgeClient.shared.registerBackLink(PilotMailBackLinkDTO(
+                kind: "todo",
+                targetID: dto.id,
+                seriesKey: nil,
+                mapTitle: map.title,
+                topicID: nodeID.uuidString,
+                topicTitle: topicTitle,
+                deepLinkURL: deepLinkURLString(for: nodeID)
+            ))
+        }
+    }
+
+    func unlinkPilotMailTodo(on nodeID: UUID) {
+        guard var task = map.nodes[nodeID]?.task, let todoID = task.pilotMailTodoID else { return }
+        task.pilotMailTodoID = nil
+        task.pilotMailTodoTitle = nil
+        performMutation(actionName: "Unlink PilotMail To-Do") { m in
+            m.setTask(task, on: [nodeID])
+        }
+        Task {
+            await PilotMailBridgeClient.shared.removeBackLink(kind: "todo", targetID: todoID, topicID: nodeID.uuidString)
+        }
+    }
+
+    func pushTaskToPilotMail(nodeID: UUID) async {
+        guard let node = map.nodes[nodeID], let task = node.task, let todoID = task.pilotMailTodoID else { return }
+        let priorityNum = (task.priority == 1) ? 2 : (task.priority == 3 ? 0 : 1)
+        _ = try? await PilotMailBridgeClient.shared.upsertTodo(
+            id: todoID,
+            title: task.pilotMailTodoTitle ?? node.title,
+            priority: priorityNum,
+            dueDate: task.dueDate,
+            clearDueDate: task.dueDate == nil,
+            done: task.isDone
+        )
+    }
+
+    func syncLinkedTodosWithPilotMail() async {
+        let linkedNodeIDs = map.nodes.compactMap { id, node -> (UUID, String)? in
+            guard let tid = node.task?.pilotMailTodoID, !tid.isEmpty else { return nil }
+            return (id, tid)
+        }
+        guard !linkedNodeIDs.isEmpty else { return }
+        guard let remoteTodos = try? await PilotMailBridgeClient.shared.fetchTodos() else { return }
+        let byID = Dictionary(uniqueKeysWithValues: remoteTodos.map { ($0.id, $0) })
+
+        var updatedMap = map
+        var changed = false
+        for (nodeID, todoID) in linkedNodeIDs {
+            guard let remote = byID[todoID], var node = updatedMap.nodes[nodeID], var task = node.task else { continue }
+            let mappedPriority = (remote.priority == 2) ? 1 : (remote.priority == 0 ? 3 : 2)
+            if task.isDone != remote.done || task.dueDate != remote.dueDate || task.priority != mappedPriority || task.pilotMailTodoTitle != remote.title {
+                task.isDone = remote.done
+                task.progress = remote.done ? 100 : (task.progress == 100 ? 0 : task.progress)
+                task.dueDate = remote.dueDate
+                task.priority = mappedPriority
+                task.pilotMailTodoTitle = remote.title
+                node.task = task
+                updatedMap.nodes[nodeID] = node
+                changed = true
+            }
+        }
+        if changed {
+            map = updatedMap
+            recomputeLayout()
+            layoutVersion &+= 1
+            scheduleAutoSave()
+        }
+    }
+
+    func attachCalendarEvent(_ dto: PilotMailCalEventDTO, linkWholeSeries: Bool, to nodeID: UUID) {
+        let ref = LinkedCalendarEventRef(
+            eventID: dto.eventID,
+            seriesKey: dto.seriesKey,
+            linkWholeSeries: linkWholeSeries && dto.seriesKey != nil,
+            account: dto.account,
+            calendarID: dto.calendarID,
+            calendarName: dto.calendarName,
+            title: dto.title,
+            start: dto.start,
+            end: dto.end,
+            allDay: dto.allDay,
+            location: dto.location.isEmpty ? nil : dto.location
+        )
+        performMutation(actionName: "Link Calendar Event") { m in
+            m.addCalendarEvent(ref, to: nodeID)
+        }
+        let targetID = (linkWholeSeries ? dto.seriesKey : nil) ?? dto.id
+        let topicTitle = map.nodes[nodeID]?.title ?? dto.title
+        Task {
+            await PilotMailBridgeClient.shared.registerBackLink(PilotMailBackLinkDTO(
+                kind: "calendar",
+                targetID: targetID,
+                seriesKey: dto.seriesKey,
+                mapTitle: map.title,
+                topicID: nodeID.uuidString,
+                topicTitle: topicTitle,
+                deepLinkURL: deepLinkURLString(for: nodeID)
+            ))
+        }
+    }
+
+    func openCalendarEventInPilotMail(_ event: LinkedCalendarEventRef) {
+        Task {
+            let ok = await PilotMailBridgeClient.shared.openInPilotMail(kind: "calendar", title: event.title)
+            if !ok {
+                onError?("Could not reach PilotMail. Make sure PilotMail is running.")
+            }
+        }
+    }
+
+    func removeCalendarEvent(_ event: LinkedCalendarEventRef, from nodeID: UUID) {
+        performMutation(actionName: "Remove Calendar Event") { m in
+            m.removeCalendarEvent(event.id, from: nodeID)
+        }
+        let targetID = (event.linkWholeSeries ? event.seriesKey : nil) ?? "\(event.account)|\(event.calendarID)|\(event.eventID)"
+        Task {
+            await PilotMailBridgeClient.shared.removeBackLink(kind: "calendar", targetID: targetID, topicID: nodeID.uuidString)
         }
     }
 

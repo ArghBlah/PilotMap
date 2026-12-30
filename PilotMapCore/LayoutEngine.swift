@@ -209,8 +209,22 @@ public struct LayoutEngine {
             w += task.dueDate != nil ? 76.0 : 22.0
         }
         let hasNotes = !(node.notesMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        if hasNotes || !node.links.isEmpty || !node.attachments.isEmpty {
+        if !node.attachments.isEmpty {
+            let visibleCount = min(node.attachments.count, 4)
+            let stripW = Double(visibleCount) * 40.0 + (node.attachments.count > 4 ? 26.0 : 0.0)
+            w = max(w, stripW + hPad)
+            h += 42.0
+        }
+        let hasFooterBadges = hasNotes || !node.links.isEmpty || !node.emails.isEmpty || !node.mailFolders.isEmpty || !node.calendarEvents.isEmpty
+        if hasFooterBadges {
             h += 18.0
+            var badgeCount = 0
+            if hasNotes { badgeCount += 1 }
+            if !node.links.isEmpty { badgeCount += 1 }
+            if !node.emails.isEmpty { badgeCount += 1 }
+            if !node.mailFolders.isEmpty { badgeCount += 1 }
+            if !node.calendarEvents.isEmpty { badgeCount += 1 }
+            w = max(w, Double(badgeCount) * 28.0 + hPad)
         }
         if let img = node.image {
             switch img.placement {

@@ -486,6 +486,73 @@ extension MindMapData {
         }
     }
 
+    // MARK: - PilotMail Emails, Folders & Calendar Events
+
+    public mutating func addEmail(_ email: EmbeddedEmailRef, to nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        if let existing = node.emails.firstIndex(where: { $0.conversationKey == email.conversationKey && !email.conversationKey.isEmpty }) {
+            node.emails[existing] = email
+        } else {
+            node.emails.append(email)
+        }
+        nodes[nodeID] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func removeEmail(_ emailID: UUID, from nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        let before = node.emails.count
+        node.emails.removeAll { $0.id == emailID }
+        if node.emails.count != before {
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
+    public mutating func addMailFolder(_ folder: LinkedMailFolderRef, to nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        if !node.mailFolders.contains(where: { $0.account == folder.account && $0.path == folder.path }) {
+            node.mailFolders.append(folder)
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
+    public mutating func removeMailFolder(_ folderID: UUID, from nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        let before = node.mailFolders.count
+        node.mailFolders.removeAll { $0.id == folderID }
+        if node.mailFolders.count != before {
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
+    public mutating func addCalendarEvent(_ event: LinkedCalendarEventRef, to nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        let alreadyExists = node.calendarEvents.contains { existing in
+            if event.linkWholeSeries, let s = event.seriesKey, existing.seriesKey == s && existing.linkWholeSeries {
+                return true
+            }
+            return existing.eventID == event.eventID && existing.calendarID == event.calendarID
+        }
+        if !alreadyExists {
+            node.calendarEvents.append(event)
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
+    public mutating func removeCalendarEvent(_ eventRefID: UUID, from nodeID: UUID) {
+        guard var node = nodes[nodeID] else { return }
+        let before = node.calendarEvents.count
+        node.calendarEvents.removeAll { $0.id == eventRefID }
+        if node.calendarEvents.count != before {
+            nodes[nodeID] = node
+            modifiedAt = Date()
+        }
+    }
+
     // MARK: - Icons, Images, Notes, Tasks & Links
 
     public mutating func toggleIcon(_ iconID: String, on ids: Set<UUID>) {

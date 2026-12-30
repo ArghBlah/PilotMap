@@ -111,6 +111,52 @@ public enum GlobalSearchEngine {
                     matchField: "Link",
                     snippet: "\(link.title) — \(link.urlString)"
                 ))
+            } else if let email = node.emails.first(where: {
+                $0.subject.lowercased().contains(q) ||
+                $0.fromName.lowercased().contains(q) ||
+                $0.snippet.lowercased().contains(q)
+            }) {
+                hits.append(SearchHit(
+                    id: "\(map.id)|\(id)|email|\(email.id)",
+                    mapID: map.id,
+                    mapTitle: map.title,
+                    packageURL: url,
+                    topicID: id,
+                    topicTitle: node.title,
+                    breadcrumb: crumb,
+                    matchField: "Email",
+                    snippet: "\(email.subject)\(email.fromName.isEmpty ? "" : " — \(email.fromName)")"
+                ))
+            } else if let folder = node.mailFolders.first(where: {
+                $0.name.lowercased().contains(q) || $0.path.lowercased().contains(q)
+            }) {
+                hits.append(SearchHit(
+                    id: "\(map.id)|\(id)|mailfolder|\(folder.id)",
+                    mapID: map.id,
+                    mapTitle: map.title,
+                    packageURL: url,
+                    topicID: id,
+                    topicTitle: node.title,
+                    breadcrumb: crumb,
+                    matchField: "Mail Folder",
+                    snippet: "\(folder.name) — \(folder.path)"
+                ))
+            } else if let event = node.calendarEvents.first(where: {
+                $0.title.lowercased().contains(q) ||
+                ($0.location?.lowercased().contains(q) ?? false) ||
+                $0.calendarName.lowercased().contains(q)
+            }) {
+                hits.append(SearchHit(
+                    id: "\(map.id)|\(id)|calendar|\(event.id)",
+                    mapID: map.id,
+                    mapTitle: map.title,
+                    packageURL: url,
+                    topicID: id,
+                    topicTitle: node.title,
+                    breadcrumb: crumb,
+                    matchField: "Calendar",
+                    snippet: "\(event.title)\(event.calendarName.isEmpty ? "" : " — \(event.calendarName)")"
+                ))
             }
 
             if let b = map.boundary(for: id), let label = b.label, label.lowercased().contains(q) {

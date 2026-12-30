@@ -457,7 +457,7 @@ struct DocumentWorkbenchSheet: View {
 
             if !docxLoaded {
                 ProgressView("Reading Word document…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if var model = docxModel {
+            } else if let model = docxModel {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(model.paragraphs.indices, id: \.self) { idx in

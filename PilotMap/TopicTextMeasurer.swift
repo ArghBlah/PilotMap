@@ -55,7 +55,7 @@ enum TopicTextMeasurer {
     static func measure(_ node: TopicNode, depth: Int) -> Size2D {
         let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")"
         let imgKey = node.image.map { "\($0.displayWidth)x\($0.displayHeight)-\($0.placement.rawValue)" } ?? ""
-        let metaKey = "\(node.icons.count)|\(node.task != nil ? (node.task?.dueDate != nil ? "td" : "t") : "")|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count)"
+        let metaKey = "\(node.icons.count)|\(node.task != nil ? (node.task?.dueDate != nil ? "td" : "t") : "")|\(hasNotes(node) ? "n" : "")|\(node.links.isEmpty ? "" : "l")|\(node.attachments.count)|\(node.emails.count)|\(node.mailFolders.count)|\(node.calendarEvents.count)"
         let key = "\(depth)|\(styleKey)|\(imgKey)|\(metaKey)|\(node.title)"
         if let cached = cache[key] { return cached }
 
@@ -91,14 +91,24 @@ enum TopicTextMeasurer {
         }
         contentW += leadingRowW
 
-        // Metadata footer strip (due date, notes icon, links icon, files icon)
-        let showFooter = hasNotes(node) || !node.links.isEmpty || !node.attachments.isEmpty || (node.task?.dueDate != nil)
+        // Attachment thumbnail strip (embedded without paperclip, linked with paperclip badge)
+        if !node.attachments.isEmpty {
+            let visibleCount = min(node.attachments.count, 4)
+            let stripW = CGFloat(visibleCount) * 40.0 + (node.attachments.count > 4 ? 26.0 : 0.0)
+            contentW = max(contentW, stripW)
+            contentH += 42.0
+        }
+
+        // Metadata footer strip (due date, notes, links, emails, mail folders, calendar events)
+        let showFooter = hasNotes(node) || !node.links.isEmpty || !node.emails.isEmpty || !node.mailFolders.isEmpty || !node.calendarEvents.isEmpty || (node.task?.dueDate != nil)
         var footerW: CGFloat = 0
         if showFooter {
             if node.task?.dueDate != nil { footerW += 58 }
             if hasNotes(node) { footerW += 18 }
             if !node.links.isEmpty { footerW += 18 }
-            if !node.attachments.isEmpty { footerW += 30 }
+            if !node.emails.isEmpty { footerW += 30 }
+            if !node.mailFolders.isEmpty { footerW += 30 }
+            if !node.calendarEvents.isEmpty { footerW += 30 }
             contentW = max(contentW, footerW)
             contentH += 19
         }

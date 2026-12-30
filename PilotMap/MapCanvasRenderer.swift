@@ -6,7 +6,12 @@ struct NodeHitZones {
     var taskCheckboxRect: CGRect?
     var notesBadgeRect: CGRect?
     var linksBadgeRect: CGRect?
-    var filesBadgeRect: CGRect?
+    var heroImageRect: CGRect?
+    var attachmentThumbRects: [UUID: CGRect] = [:]
+    var overflowFilesRect: CGRect?
+    var emailsBadgeRect: CGRect?
+    var foldersBadgeRect: CGRect?
+    var calendarBadgeRect: CGRect?
 }
 
 @MainActor
@@ -46,6 +51,8 @@ final class MapCanvasRenderer {
         selectedIDs: Set<UUID> = [],
         primarySelectedID: UUID? = nil,
         selectedRelationshipID: UUID? = nil,
+        selectedAttachmentID: UUID? = nil,
+        selectedHeroImageNodeID: UUID? = nil,
         hoveredNodeID: UUID? = nil,
         hoveredBadgeID: UUID? = nil,
         editingNodeID: UUID? = nil,
@@ -78,6 +85,8 @@ final class MapCanvasRenderer {
                 packageURL: packageURL,
                 selected: !isExport && selectedIDs.contains(nl.id),
                 isPrimary: !isExport && primarySelectedID == nl.id,
+                selectedAttachmentID: isExport ? nil : selectedAttachmentID,
+                isHeroImageSelected: !isExport && selectedHeroImageNodeID == nl.id,
                 isHovered: !isExport && hoveredNodeID == nl.id,
                 isBadgeHovered: !isExport && hoveredBadgeID == nl.id,
                 isEditing: !isExport && editingNodeID == nl.id,
@@ -300,6 +309,8 @@ final class MapCanvasRenderer {
         packageURL: URL?,
         selected: Bool,
         isPrimary: Bool,
+        selectedAttachmentID: UUID?,
+        isHeroImageSelected: Bool,
         isHovered: Bool,
         isBadgeHovered: Bool,
         isEditing: Bool,
@@ -434,21 +445,33 @@ final class MapCanvasRenderer {
                     contentRect.origin.x += iw + 10
                     contentRect.size.width = max(12, contentRect.size.width - (iw + 10))
                 }
-                drawImageThumbnail(ctx: ctx, fileName: imgMeta.assetFileName, packageURL: packageURL, in: imgRect, isDark: colors.isDark)
+                drawImageThumbnail(
+                    ctx: ctx,
+                    fileName: imgMeta.assetFileName,
+                    packageURL: packageURL,
+                    in: imgRect,
+                    isDark: colors.isDark,
+                    isSelected: isHeroImageSelected
+                )
+                zones.heroImageRect = imgRect
             }
 
-            // Footer reservation (due date / notes / links / files)
+            // Footer & Attachment Thumbnail Strip reservation
             let hasNotes = TopicTextMeasurer.hasNotes(node)
             let hasLinks = !node.links.isEmpty
             let hasFiles = !node.attachments.isEmpty
+            let hasEmails = !node.emails.isEmpty
+            let hasFolders = !node.mailFolders.isEmpty
+            let hasEvents = !node.calendarEvents.isEmpty
             let hasDue = node.task?.dueDate != nil
-            let hasFooter = hasNotes || hasLinks || hasFiles || hasDue
+            let hasFooter = hasNotes || hasLinks || hasEmails || hasFolders || hasEvents || hasDue
             let footerH: CGFloat = hasFooter ? 19 : 0
+            let thumbStripH: CGFloat = hasFiles ? 42 : 0
             let titleRowRect = CGRect(
                 x: contentRect.minX,
                 y: contentRect.minY,
                 width: contentRect.width,
-                height: max(12, contentRect.height - footerH)
+                height: max(12, contentRect.height - footerH - thumbStripH)
             )
 
             var cursorX = titleRowRect.minX
@@ -504,6 +527,80 @@ final class MapCanvasRenderer {
             )
             (node.title as NSString).draw(with: textRect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs)
 
+            // Attachment thumbnail strip (embedded = clean thumbnail; linked = thumbnail + paperclip badge)
+            if hasFiles {
+                let stripY = contentRect.maxY - footerH - 36
+                var tx = contentRect.minX
+                let thumbSize: CGFloat = 34
+                let visible = Array(node.attachments.prefix(4))
+                for att in visible {
+                    let tr = CGRect(x: tx, y: stripY, width: thumbSize, height: thumbSize)
+                    let resolved = DocumentLinkResolver.resolve(att, packageURL: packageURL)
+                    let avail = resolved.availability
+                    let isSelected = (selectedAttachmentID == att.id)
+                    let clip = CGPath(roundedRect: tr, cornerWidth: 6, cornerHeight: 6, transform: nil)
+
+                    ctx.saveGState()
+                    ctx.addPath(clip)
+                    ctx.setFillColor((colors.isDark ? NSColor(white: 0.22, alpha: 1.0) : NSColor.white).cgColor)
+                    ctx.fillPath()
+                    ctx.addPath(clip)
+                    ctx.clip()
+                    let thumb = AttachmentThumbnailCache.shared.thumbnail(for: att, resolvedURL: avail.url)
+                    thumb.draw(in: tr, from: .zero, operation: .sourceOver, fraction: avail.isAvailable ? 1.0 : 0.45, respectFlipped: true, hints: nil)
+                    ctx.restoreGState()
+
+                    ctx.addPath(clip)
+                    if isSelected {
+                        ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+                        ctx.setLineWidth(2.4)
+                    } else {
+                        ctx.setStrokeColor((avail.isAvailable ? NSColor.black.withAlphaComponent(0.16) : NSColor.systemOrange).cgColor)
+                        ctx.setLineWidth(avail.isAvailable ? 0.9 : 1.4)
+                    }
+                    ctx.strokePath()
+
+                    // Linked files show a paperclip badge in the top-right corner; embedded files show NO paperclip
+                    if att.storageMode == .linked {
+                        let br: CGFloat = 14
+                        let badgeRect = CGRect(x: tr.maxX - br + 3, y: tr.minY - 3, width: br, height: br)
+                        let bp = CGPath(ellipseIn: badgeRect, transform: nil)
+                        ctx.addPath(bp)
+                        ctx.setFillColor((avail.isAvailable ? NSColor.systemBlue : NSColor.systemOrange).cgColor)
+                        ctx.fillPath()
+                        ctx.addPath(bp)
+                        ctx.setStrokeColor((colors.isDark ? NSColor(white: 0.14, alpha: 1.0) : NSColor.white).cgColor)
+                        ctx.setLineWidth(1.2)
+                        ctx.strokePath()
+                        if let sym = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Linked file") {
+                            let cfg = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)
+                            if let tinted = sym.withSymbolConfiguration(cfg)?.tinted(with: .white) {
+                                tinted.draw(in: badgeRect.insetBy(dx: 2.5, dy: 2.5))
+                            }
+                        }
+                    }
+
+                    zones.attachmentThumbRects[att.id] = tr.insetBy(dx: -2, dy: -2)
+                    tx += thumbSize + 6
+                }
+
+                if node.attachments.count > 4 {
+                    let extra = "+\(node.attachments.count - 4)"
+                    let eAttrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 10, weight: .bold),
+                        .foregroundColor: isRoot ? NSColor.white : NSColor.secondaryLabelColor
+                    ]
+                    let esz = (extra as NSString).size(withAttributes: eAttrs)
+                    let er = CGRect(x: tx, y: stripY + 7, width: max(22, esz.width + 8), height: 20)
+                    let ep = CGPath(roundedRect: er, cornerWidth: 10, cornerHeight: 10, transform: nil)
+                    ctx.addPath(ep)
+                    ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.24) : NSColor.black.withAlphaComponent(0.08)).cgColor)
+                    ctx.fillPath()
+                    (extra as NSString).draw(at: CGPoint(x: er.midX - esz.width / 2, y: er.midY - esz.height / 2), withAttributes: eAttrs)
+                    zones.overflowFilesRect = er.insetBy(dx: -2, dy: -2)
+                }
+            }
+
             // Footer badges
             if hasFooter {
                 let fy = contentRect.maxY - 16
@@ -548,29 +645,22 @@ final class MapCanvasRenderer {
                     fx += 19
                 }
 
-                if hasFiles {
-                    let anyOffline = node.attachments.contains { att in
-                        !DocumentLinkResolver.resolve(att, packageURL: packageURL).availability.isAvailable
-                    }
-                    let countLabel = "\(node.attachments.count)"
-                    let cAttrs: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
-                        .foregroundColor: anyOffline ? NSColor.white : (isRoot ? NSColor.white : NSColor.secondaryLabelColor)
-                    ]
-                    let csz = (countLabel as NSString).size(withAttributes: cAttrs)
-                    let fr = CGRect(x: fx, y: fy, width: 16 + csz.width + 6, height: 15)
-                    if anyOffline {
-                        let fp = CGPath(roundedRect: fr, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
-                        ctx.addPath(fp)
-                        ctx.setFillColor(NSColor.systemOrange.cgColor)
-                        ctx.fillPath()
-                    }
-                    if let sym = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Files") {
-                        let tint = anyOffline ? NSColor.white : (isRoot ? NSColor.white.withAlphaComponent(0.9) : NSColor.secondaryLabelColor)
-                        sym.tinted(with: tint).draw(in: CGRect(x: fr.minX + 2, y: fr.minY + 1.5, width: 12, height: 12))
-                    }
-                    (countLabel as NSString).draw(at: CGPoint(x: fr.minX + 15, y: fr.midY - csz.height / 2), withAttributes: cAttrs)
-                    zones.filesBadgeRect = fr.insetBy(dx: -3, dy: -3)
+                if hasEmails {
+                    let pill = drawCountPill(ctx: ctx, x: fx, y: fy, symbol: "envelope.fill", count: node.emails.count, tint: isRoot ? .white : .systemIndigo, isRoot: isRoot)
+                    zones.emailsBadgeRect = pill.insetBy(dx: -3, dy: -3)
+                    fx += pill.width + 5
+                }
+
+                if hasFolders {
+                    let pill = drawCountPill(ctx: ctx, x: fx, y: fy, symbol: "folder.fill", count: node.mailFolders.count, tint: isRoot ? .white : .systemTeal, isRoot: isRoot)
+                    zones.foldersBadgeRect = pill.insetBy(dx: -3, dy: -3)
+                    fx += pill.width + 5
+                }
+
+                if hasEvents {
+                    let pill = drawCountPill(ctx: ctx, x: fx, y: fy, symbol: "calendar", count: node.calendarEvents.count, tint: isRoot ? .white : .systemPurple, isRoot: isRoot)
+                    zones.calendarBadgeRect = pill.insetBy(dx: -3, dy: -3)
+                    fx += pill.width + 5
                 }
             }
         }
@@ -650,7 +740,26 @@ final class MapCanvasRenderer {
         }
     }
 
-    private static func drawImageThumbnail(ctx: CGContext, fileName: String, packageURL: URL?, in rect: CGRect, isDark: Bool) {
+    private static func drawCountPill(ctx: CGContext, x: CGFloat, y: CGFloat, symbol: String, count: Int, tint: NSColor, isRoot: Bool) -> CGRect {
+        let label = "\(count)"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
+            .foregroundColor: isRoot ? NSColor.white : tint
+        ]
+        let sz = (label as NSString).size(withAttributes: attrs)
+        let rect = CGRect(x: x, y: y, width: 15 + sz.width + 5, height: 15)
+        let path = CGPath(roundedRect: rect, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor((isRoot ? NSColor.white.withAlphaComponent(0.22) : tint.withAlphaComponent(0.14)).cgColor)
+        ctx.fillPath()
+        if let sym = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol) {
+            sym.tinted(with: isRoot ? .white : tint).draw(in: CGRect(x: rect.minX + 3, y: rect.minY + 2, width: 11, height: 11))
+        }
+        (label as NSString).draw(at: CGPoint(x: rect.minX + 15.5, y: rect.midY - sz.height / 2), withAttributes: attrs)
+        return rect
+    }
+
+    private static func drawImageThumbnail(ctx: CGContext, fileName: String, packageURL: URL?, in rect: CGRect, isDark: Bool, isSelected: Bool) {
         let clip = CGPath(roundedRect: rect, cornerWidth: 6, cornerHeight: 6, transform: nil)
         ctx.saveGState()
         ctx.addPath(clip)
@@ -663,8 +772,13 @@ final class MapCanvasRenderer {
         }
         ctx.restoreGState()
         ctx.addPath(clip)
-        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.1).cgColor)
-        ctx.setLineWidth(0.75)
+        if isSelected {
+            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+            ctx.setLineWidth(2.6)
+        } else {
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.1).cgColor)
+            ctx.setLineWidth(0.75)
+        }
         ctx.strokePath()
     }
 

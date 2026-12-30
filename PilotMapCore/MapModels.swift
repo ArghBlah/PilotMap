@@ -584,6 +584,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
     public var startDate: Date?
     public var dueDate: Date?
     public var pilotMailTodoID: String?
+    public var pilotMailTodoTitle: String?
 
     public init(
         isDone: Bool = false,
@@ -591,7 +592,8 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         progress: Int? = nil,
         startDate: Date? = nil,
         dueDate: Date? = nil,
-        pilotMailTodoID: String? = nil
+        pilotMailTodoID: String? = nil,
+        pilotMailTodoTitle: String? = nil
     ) {
         self.isDone = isDone
         self.priority = priority
@@ -599,6 +601,211 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         self.startDate = startDate
         self.dueDate = dueDate
         self.pilotMailTodoID = pilotMailTodoID
+        self.pilotMailTodoTitle = pilotMailTodoTitle
+    }
+}
+
+// MARK: - PilotMail Integration Models
+
+public struct EmbeddedEmailRef: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var conversationKey: String
+    public var account: String
+    public var subject: String
+    public var fromName: String
+    public var fromAddress: String
+    public var date: Date?
+    public var snippet: String
+    public var snapshotRelativePath: String?
+    public var messageIDHeader: String?
+    public var folderHint: String?
+    public var messageCount: Int
+    public var hasAttachments: Bool
+    public var addedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        conversationKey: String,
+        account: String = "",
+        subject: String,
+        fromName: String = "",
+        fromAddress: String = "",
+        date: Date? = nil,
+        snippet: String = "",
+        snapshotRelativePath: String? = nil,
+        messageIDHeader: String? = nil,
+        folderHint: String? = nil,
+        messageCount: Int = 1,
+        hasAttachments: Bool = false,
+        addedAt: Date = Date()
+    ) {
+        self.id = id
+        self.conversationKey = conversationKey
+        self.account = account
+        self.subject = subject
+        self.fromName = fromName
+        self.fromAddress = fromAddress
+        self.date = date
+        self.snippet = snippet
+        self.snapshotRelativePath = snapshotRelativePath
+        self.messageIDHeader = messageIDHeader
+        self.folderHint = folderHint
+        self.messageCount = max(1, messageCount)
+        self.hasAttachments = hasAttachments
+        self.addedAt = addedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, conversationKey, account, subject, fromName, fromAddress, date, snippet
+        case snapshotRelativePath, messageIDHeader, folderHint, messageCount, hasAttachments, addedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        conversationKey = try c.decodeIfPresent(String.self, forKey: .conversationKey) ?? ""
+        account = try c.decodeIfPresent(String.self, forKey: .account) ?? ""
+        subject = try c.decodeIfPresent(String.self, forKey: .subject) ?? "(No Subject)"
+        fromName = try c.decodeIfPresent(String.self, forKey: .fromName) ?? ""
+        fromAddress = try c.decodeIfPresent(String.self, forKey: .fromAddress) ?? ""
+        date = try c.decodeIfPresent(Date.self, forKey: .date)
+        snippet = try c.decodeIfPresent(String.self, forKey: .snippet) ?? ""
+        snapshotRelativePath = try c.decodeIfPresent(String.self, forKey: .snapshotRelativePath)
+        messageIDHeader = try c.decodeIfPresent(String.self, forKey: .messageIDHeader)
+        folderHint = try c.decodeIfPresent(String.self, forKey: .folderHint)
+        messageCount = max(1, try c.decodeIfPresent(Int.self, forKey: .messageCount) ?? 1)
+        hasAttachments = try c.decodeIfPresent(Bool.self, forKey: .hasAttachments) ?? false
+        addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
+    }
+}
+
+public struct EmailSnapshotMessage: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var from: String
+    public var to: String
+    public var cc: String
+    public var date: Date?
+    public var subject: String
+    public var textBody: String
+    public var htmlBody: String
+    public var attachmentNames: [String]
+    public var messageIDHeader: String?
+
+    public init(
+        id: String,
+        from: String,
+        to: String = "",
+        cc: String = "",
+        date: Date? = nil,
+        subject: String = "",
+        textBody: String = "",
+        htmlBody: String = "",
+        attachmentNames: [String] = [],
+        messageIDHeader: String? = nil
+    ) {
+        self.id = id
+        self.from = from
+        self.to = to
+        self.cc = cc
+        self.date = date
+        self.subject = subject
+        self.textBody = textBody
+        self.htmlBody = htmlBody
+        self.attachmentNames = attachmentNames
+        self.messageIDHeader = messageIDHeader
+    }
+}
+
+public struct EmailSnapshotPackage: Codable, Equatable, Sendable {
+    public var conversationKey: String
+    public var account: String
+    public var subject: String
+    public var capturedAt: Date
+    public var messages: [EmailSnapshotMessage]
+
+    public init(
+        conversationKey: String,
+        account: String = "",
+        subject: String,
+        capturedAt: Date = Date(),
+        messages: [EmailSnapshotMessage]
+    ) {
+        self.conversationKey = conversationKey
+        self.account = account
+        self.subject = subject
+        self.capturedAt = capturedAt
+        self.messages = messages
+    }
+}
+
+public struct LinkedMailFolderRef: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var account: String
+    public var name: String
+    public var path: String
+    public var isLabel: Bool
+    public var addedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        account: String,
+        name: String,
+        path: String,
+        isLabel: Bool = false,
+        addedAt: Date = Date()
+    ) {
+        self.id = id
+        self.account = account
+        self.name = name
+        self.path = path
+        self.isLabel = isLabel
+        self.addedAt = addedAt
+    }
+}
+
+public struct LinkedCalendarEventRef: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var eventID: String
+    public var seriesKey: String?
+    public var linkWholeSeries: Bool
+    public var account: String
+    public var calendarID: String
+    public var calendarName: String
+    public var title: String
+    public var start: Date
+    public var end: Date
+    public var allDay: Bool
+    public var location: String?
+    public var addedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        eventID: String,
+        seriesKey: String? = nil,
+        linkWholeSeries: Bool = false,
+        account: String = "",
+        calendarID: String = "",
+        calendarName: String = "",
+        title: String,
+        start: Date,
+        end: Date,
+        allDay: Bool = false,
+        location: String? = nil,
+        addedAt: Date = Date()
+    ) {
+        self.id = id
+        self.eventID = eventID
+        self.seriesKey = seriesKey
+        self.linkWholeSeries = linkWholeSeries
+        self.account = account
+        self.calendarID = calendarID
+        self.calendarName = calendarName
+        self.title = title
+        self.start = start
+        self.end = end
+        self.allDay = allDay
+        self.location = location
+        self.addedAt = addedAt
     }
 }
 
@@ -847,6 +1054,9 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
     public var icons: [String]
     public var attachments: [TopicAttachment]
     public var links: [TopicLink]
+    public var emails: [EmbeddedEmailRef]
+    public var mailFolders: [LinkedMailFolderRef]
+    public var calendarEvents: [LinkedCalendarEventRef]
 
     public init(
         id: UUID = UUID(),
@@ -863,7 +1073,10 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         task: TaskInfo? = nil,
         icons: [String] = [],
         attachments: [TopicAttachment] = [],
-        links: [TopicLink] = []
+        links: [TopicLink] = [],
+        emails: [EmbeddedEmailRef] = [],
+        mailFolders: [LinkedMailFolderRef] = [],
+        calendarEvents: [LinkedCalendarEventRef] = []
     ) {
         self.id = id
         self.parentID = parentID
@@ -880,11 +1093,15 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         self.icons = icons
         self.attachments = attachments
         self.links = links
+        self.emails = emails
+        self.mailFolders = mailFolders
+        self.calendarEvents = calendarEvents
     }
 
     enum CodingKeys: String, CodingKey {
         case id, parentID, childIDs, title, isCollapsed, side, branchColorIndex
         case manualOffset, style, image, notesMarkdown, task, icons, attachments, links
+        case emails, mailFolders, calendarEvents
     }
 
     public init(from decoder: Decoder) throws {
@@ -904,6 +1121,9 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         icons = try c.decodeIfPresent([String].self, forKey: .icons) ?? []
         attachments = try c.decodeIfPresent([TopicAttachment].self, forKey: .attachments) ?? []
         links = try c.decodeIfPresent([TopicLink].self, forKey: .links) ?? []
+        emails = try c.decodeIfPresent([EmbeddedEmailRef].self, forKey: .emails) ?? []
+        mailFolders = try c.decodeIfPresent([LinkedMailFolderRef].self, forKey: .mailFolders) ?? []
+        calendarEvents = try c.decodeIfPresent([LinkedCalendarEventRef].self, forKey: .calendarEvents) ?? []
     }
 }
 

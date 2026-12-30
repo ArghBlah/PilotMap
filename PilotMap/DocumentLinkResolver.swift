@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import UniformTypeIdentifiers
 import PilotMapCore
 
 enum DocumentAvailability: Equatable {
@@ -10,6 +11,11 @@ enum DocumentAvailability: Equatable {
     var isAvailable: Bool {
         if case .available = self { return true }
         return false
+    }
+
+    var url: URL? {
+        if case .available(let u) = self { return u }
+        return nil
     }
 }
 
@@ -208,7 +214,8 @@ enum DocumentLinkResolver {
         if attachment.kind == .folder {
             return NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Folder") ?? NSImage()
         }
-        return NSWorkspace.shared.icon(forFileType: attachment.fileExtension.isEmpty ? "public.data" : attachment.fileExtension)
+        let utType = attachment.fileExtension.isEmpty ? UTType.data : (UTType(filenameExtension: attachment.fileExtension) ?? .data)
+        return NSWorkspace.shared.icon(for: utType)
     }
 
     static func volumeBadgeLabel(for attachment: TopicAttachment, isOffline: Bool) -> String {

@@ -257,4 +257,26 @@ public enum MapPackageStore {
         try fm.copyItem(at: fileURL, to: destURL)
         return destURL
     }
+
+    // MARK: - Embedded Email Snapshots
+
+    public static func emailsDirectoryURL(in packageURL: URL) -> URL {
+        packageURL.appendingPathComponent("emails", isDirectory: true)
+    }
+
+    @discardableResult
+    public static func saveEmailSnapshot(_ snapshot: EmailSnapshotPackage, in packageURL: URL) throws -> String {
+        try ensureSubfolders(at: packageURL)
+        let fileName = "\(UUID().uuidString).json"
+        let destURL = emailsDirectoryURL(in: packageURL).appendingPathComponent(fileName)
+        let data = try makeEncoder().encode(snapshot)
+        try data.write(to: destURL, options: .atomic)
+        return "emails/\(fileName)"
+    }
+
+    public static func loadEmailSnapshot(relativePath: String, in packageURL: URL) throws -> EmailSnapshotPackage {
+        let url = packageURL.appendingPathComponent(relativePath)
+        let data = try Data(contentsOf: url)
+        return try makeDecoder().decode(EmailSnapshotPackage.self, from: data)
+    }
 }

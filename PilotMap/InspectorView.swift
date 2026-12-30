@@ -558,6 +558,15 @@ private struct FilesInspectorTab: View {
                 .buttonStyle(.bordered)
             }
 
+            Button {
+                controller.showPilotMailPicker = true
+            } label: {
+                Label("Attach from PilotMail…", systemImage: "envelope.badge.person.crop")
+                    .font(.caption)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+
             if node.attachments.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "doc.on.doc")
@@ -572,10 +581,119 @@ private struct FilesInspectorTab: View {
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
+                .padding(.vertical, 16)
             } else {
+                Text("Tip: Click a thumbnail on the map and press Space for Quick Look.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 ForEach(node.attachments) { att in
                     attachmentCard(att)
+                }
+            }
+
+            // PilotMail Emails Section
+            if !node.emails.isEmpty {
+                Divider()
+                Text("EMBEDDED EMAILS").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                ForEach(node.emails) { email in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "envelope.fill")
+                                .foregroundStyle(.indigo)
+                                .font(.system(size: 14))
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(email.subject)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .lineLimit(2)
+                                HStack(spacing: 4) {
+                                    if !email.fromName.isEmpty { Text(email.fromName).lineLimit(1) }
+                                    if let d = email.date {
+                                        Text("·")
+                                        Text(d.formatted(date: .abbreviated, time: .omitted))
+                                    }
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 6) {
+                            Button {
+                                controller.openEmailReader(for: email, on: node.id)
+                            } label: {
+                                Label("Read", systemImage: "eye").font(.caption2)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button {
+                                controller.openEmailInPilotMail(email)
+                            } label: {
+                                Label("PilotMail", systemImage: "arrow.up.forward.app").font(.caption2)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Spacer()
+
+                            Button {
+                                controller.removeEmail(email.id, from: node.id)
+                            } label: {
+                                Image(systemName: "trash").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(9)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+
+            // PilotMail Folders Section
+            if !node.mailFolders.isEmpty {
+                Divider()
+                Text("LINKED MAIL FOLDERS").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                ForEach(node.mailFolders) { folder in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Image(systemName: folder.isLabel ? "tag.fill" : "folder.fill")
+                                .foregroundStyle(.teal)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(folder.path).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                                Text(folder.account).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                        }
+                        HStack(spacing: 6) {
+                            Button {
+                                controller.openMailFolderBrowser(for: folder, on: node.id)
+                            } label: {
+                                Label("Browse", systemImage: "tray").font(.caption2)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button {
+                                controller.openMailFolderInPilotMail(folder)
+                            } label: {
+                                Label("PilotMail", systemImage: "arrow.up.forward.app").font(.caption2)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Spacer()
+
+                            Button {
+                                controller.removeMailFolder(folder.id, from: node.id)
+                            } label: {
+                                Image(systemName: "trash").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(9)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
@@ -593,9 +711,21 @@ private struct FilesInspectorTab: View {
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(nsImage: DocumentLinkResolver.icon(for: att, resolvedURL: resolvedURL))
+                Image(nsImage: AttachmentThumbnailCache.shared.thumbnail(for: att, resolvedURL: resolvedURL))
                     .resizable()
-                    .frame(width: 26, height: 26)
+                    .scaledToFill()
+                    .frame(width: 28, height: 28)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .overlay(alignment: .topTrailing) {
+                        if att.storageMode == .linked {
+                            Image(systemName: "paperclip")
+                                .font(.system(size: 7, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(2.5)
+                                .background(isOffline ? Color.orange : Color.blue, in: Circle())
+                                .offset(x: 4, y: -4)
+                        }
+                    }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(att.displayName)
                         .font(.system(size: 12.5, weight: .semibold))
@@ -816,6 +946,91 @@ private struct TaskAndLinksInspectorTab: View {
                         var t = task
                         t.dueDate = d
                         controller.updateTask(t, on: [node.id], actionName: "Due Date")
+                    }
+
+                    // PilotMail Two-Way To-Do Sync
+                    Divider().padding(.vertical, 2)
+                    if let todoID = task.pilotMailTodoID, !todoID.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                                .foregroundStyle(.indigo)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Synced with PilotMail").font(.caption.weight(.semibold))
+                                if let ttl = task.pilotMailTodoTitle, !ttl.isEmpty {
+                                    Text(ttl).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            Button("Sync") {
+                                Task { await controller.syncLinkedTodosWithPilotMail() }
+                            }
+                            .controlSize(.small)
+                            Button {
+                                controller.unlinkPilotMailTodo(on: node.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Unlink from PilotMail")
+                        }
+                    } else {
+                        Button {
+                            controller.showPilotMailPicker = true
+                        } label: {
+                            Label("Sync with PilotMail To-Do…", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.caption)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+
+            Divider()
+
+            // Linked Calendar Events
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("CALENDAR EVENTS").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("+ Link") {
+                        controller.showPilotMailPicker = true
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.borderless)
+                }
+
+                if node.calendarEvents.isEmpty {
+                    Text("No linked calendar events.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                } else {
+                    ForEach(node.calendarEvents) { ev in
+                        HStack(spacing: 8) {
+                            Image(systemName: ev.linkWholeSeries ? "repeat.circle.fill" : "calendar")
+                                .foregroundStyle(.purple)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(ev.title).font(.caption.weight(.semibold)).lineLimit(1)
+                                Text("\(ev.start.formatted(date: .abbreviated, time: ev.allDay ? .omitted : .shortened)) · \(ev.linkWholeSeries ? "Whole Series" : ev.calendarName)")
+                                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            Button {
+                                controller.openCalendarEventInPilotMail(ev)
+                            } label: {
+                                Image(systemName: "arrow.up.forward.app")
+                            }
+                            .buttonStyle(.plain)
+                            .help("Open Calendar in PilotMail")
+                            Button {
+                                controller.removeCalendarEvent(ev, from: node.id)
+                            } label: {
+                                Image(systemName: "trash").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(6)
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
             }
