@@ -8,6 +8,12 @@ public enum MapLayoutKind: String, Codable, CaseIterable, Sendable, Identifiable
     case logicLeft
     case orgChartDown
     case orgChartUp
+    case timelineHorizontal
+    case timelineVertical
+    case flowchart
+    case swimlane
+    case fishbone
+    case venn
 
     public var id: String { rawValue }
 
@@ -18,6 +24,12 @@ public enum MapLayoutKind: String, Codable, CaseIterable, Sendable, Identifiable
         case .logicLeft: return "Logic Tree (Left)"
         case .orgChartDown: return "Org Chart (Down)"
         case .orgChartUp: return "Org Chart (Up)"
+        case .timelineHorizontal: return "Timeline (Horizontal)"
+        case .timelineVertical: return "Timeline (Vertical)"
+        case .flowchart: return "Flowchart"
+        case .swimlane: return "Swim Lanes"
+        case .fishbone: return "Fishbone (Ishikawa)"
+        case .venn: return "Venn / Onion"
         }
     }
 
@@ -28,6 +40,12 @@ public enum MapLayoutKind: String, Codable, CaseIterable, Sendable, Identifiable
         case .logicLeft: return "Left"
         case .orgChartDown: return "Org ↓"
         case .orgChartUp: return "Org ↑"
+        case .timelineHorizontal: return "Time →"
+        case .timelineVertical: return "Time ↓"
+        case .flowchart: return "Flow"
+        case .swimlane: return "Lanes"
+        case .fishbone: return "Fishbone"
+        case .venn: return "Venn"
         }
     }
 
@@ -38,11 +56,78 @@ public enum MapLayoutKind: String, Codable, CaseIterable, Sendable, Identifiable
         case .logicLeft: return "text.alignright"
         case .orgChartDown: return "rectangle.connected.to.line.below"
         case .orgChartUp: return "arrow.up.square"
+        case .timelineHorizontal: return "calendar.day.timeline.left"
+        case .timelineVertical: return "timeline.selection"
+        case .flowchart: return "flowchart"
+        case .swimlane: return "rectangle.split.1x2"
+        case .fishbone: return "arrow.triangle.branch"
+        case .venn: return "circle.grid.cross"
         }
     }
 
     public var isOrgChart: Bool {
-        self == .orgChartDown || self == .orgChartUp
+        self == .orgChartDown || self == .orgChartUp || self == .flowchart
+    }
+
+    public static var mixedSubLayoutOptions: [MapLayoutKind] {
+        [.logicRight, .logicLeft, .orgChartDown, .orgChartUp, .timelineHorizontal, .timelineVertical, .flowchart]
+    }
+}
+
+public enum CanvasGridStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none
+    case dots
+    case lines
+    case crosshatch
+
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .none: return "None"
+        case .dots: return "Dots"
+        case .lines: return "Lines"
+        case .crosshatch: return "Graph"
+        }
+    }
+}
+
+public enum CanvasImageMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case fill
+    case fit
+    case tile
+
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .fill: return "Fill"
+        case .fit: return "Fit"
+        case .tile: return "Tile"
+        }
+    }
+}
+
+public struct CanvasBackground: Codable, Equatable, Sendable {
+    public var colorHex: String?
+    public var gridStyle: CanvasGridStyle
+    public var gridOpacity: Double
+    public var imageAssetFileName: String?
+    public var imageOpacity: Double
+    public var imageMode: CanvasImageMode
+
+    public init(
+        colorHex: String? = nil,
+        gridStyle: CanvasGridStyle = .dots,
+        gridOpacity: Double = 1.0,
+        imageAssetFileName: String? = nil,
+        imageOpacity: Double = 0.25,
+        imageMode: CanvasImageMode = .fill
+    ) {
+        self.colorHex = colorHex
+        self.gridStyle = gridStyle
+        self.gridOpacity = gridOpacity
+        self.imageAssetFileName = imageAssetFileName
+        self.imageOpacity = imageOpacity
+        self.imageMode = imageMode
     }
 }
 
@@ -1126,6 +1211,7 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
     public var isSummary: Bool
     public var floatingOrigin: Point2D?
     public var tags: [String]
+    public var subLayout: MapLayoutKind?
 
     public init(
         id: UUID = UUID(),
@@ -1149,7 +1235,8 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         isCallout: Bool = false,
         isSummary: Bool = false,
         floatingOrigin: Point2D? = nil,
-        tags: [String] = []
+        tags: [String] = [],
+        subLayout: MapLayoutKind? = nil
     ) {
         self.id = id
         self.parentID = parentID
@@ -1173,13 +1260,14 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         self.isSummary = isSummary
         self.floatingOrigin = floatingOrigin
         self.tags = tags
+        self.subLayout = subLayout
     }
 
     enum CodingKeys: String, CodingKey {
         case id, parentID, childIDs, title, isCollapsed, side, branchColorIndex
         case manualOffset, style, image, notesMarkdown, task, icons, attachments, links
         case emails, mailFolders, calendarEvents
-        case isCallout, isSummary, floatingOrigin, tags
+        case isCallout, isSummary, floatingOrigin, tags, subLayout
     }
 
     public init(from decoder: Decoder) throws {
@@ -1206,6 +1294,7 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         isSummary = try c.decodeIfPresent(Bool.self, forKey: .isSummary) ?? false
         floatingOrigin = try c.decodeIfPresent(Point2D.self, forKey: .floatingOrigin)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        subLayout = try c.decodeIfPresent(MapLayoutKind.self, forKey: .subLayout)
     }
 }
 
@@ -1227,6 +1316,7 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
     public var relationships: [MapRelationship]
     public var floatingRootIDs: [UUID]
     public var summaries: [MapSummary]
+    public var background: CanvasBackground?
 
     public init(
         schemaVersion: Int = MindMapData.currentSchemaVersion,
@@ -1242,7 +1332,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         boundaries: [MapBoundary] = [],
         relationships: [MapRelationship] = [],
         floatingRootIDs: [UUID] = [],
-        summaries: [MapSummary] = []
+        summaries: [MapSummary] = [],
+        background: CanvasBackground? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -1258,11 +1349,12 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         self.relationships = relationships
         self.floatingRootIDs = floatingRootIDs
         self.summaries = summaries
+        self.background = background
     }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, createdAt, modifiedAt, layout, themeID, customTheme
-        case rootID, nodes, boundaries, relationships, floatingRootIDs, summaries
+        case rootID, nodes, boundaries, relationships, floatingRootIDs, summaries, background
     }
 
     public init(from decoder: Decoder) throws {
@@ -1293,6 +1385,7 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         relationships = try c.decodeIfPresent([MapRelationship].self, forKey: .relationships) ?? []
         floatingRootIDs = try c.decodeIfPresent([UUID].self, forKey: .floatingRootIDs) ?? []
         summaries = try c.decodeIfPresent([MapSummary].self, forKey: .summaries) ?? []
+        background = try c.decodeIfPresent(CanvasBackground.self, forKey: .background)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1316,6 +1409,7 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         try c.encode(relationships, forKey: .relationships)
         try c.encode(floatingRootIDs, forKey: .floatingRootIDs)
         try c.encode(summaries, forKey: .summaries)
+        try c.encodeIfPresent(background, forKey: .background)
     }
 
     // MARK: - Helpers
@@ -1430,8 +1524,8 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
     public func effectiveSide(of id: UUID) -> BranchSide {
         if id == rootID { return .right }
         switch layout {
-        case .logicLeft: return .left
-        case .logicRight, .orgChartDown, .orgChartUp: return .right
+        case .logicLeft, .fishbone: return .left
+        case .logicRight, .orgChartDown, .orgChartUp, .flowchart, .swimlane, .timelineHorizontal, .timelineVertical, .venn: return .right
         case .radial:
             var current = id
             var visited = Set<UUID>()

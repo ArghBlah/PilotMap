@@ -103,6 +103,10 @@ struct ThemeEditorSheet: View {
                             }
                         }
 
+                        Divider()
+
+                        CanvasBackgroundEditorSection(controller: controller)
+
                         Spacer(minLength: 10)
 
                         HStack {
@@ -181,6 +185,116 @@ struct ThemeEditorSheet: View {
             .labelsHidden()
             Text(label).font(.caption)
             Spacer()
+        }
+    }
+}
+
+private struct CanvasBackgroundEditorSection: View {
+    @Bindable var controller: MapDocumentController
+
+    private var bg: CanvasBackground {
+        controller.map.background ?? CanvasBackground(
+            colorHex: nil,
+            gridStyle: controller.activeTheme.showGrid ? .dots : .none,
+            gridOpacity: 1.0
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Canvas Background & Grid").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                ColorPicker("Color", selection: Binding(
+                    get: { Color(hex: bg.colorHex ?? controller.activeTheme.canvasBgHex) },
+                    set: { c in
+                        var next = bg
+                        next.colorHex = c.toHexString()
+                        controller.setBackground(next)
+                    }
+                ))
+                .font(.caption)
+                if bg.colorHex != nil {
+                    Button("Reset") {
+                        var next = bg
+                        next.colorHex = nil
+                        controller.setBackground(next)
+                    }
+                    .controlSize(.small)
+                }
+                Spacer()
+            }
+
+            Picker("Grid", selection: Binding(
+                get: { bg.gridStyle },
+                set: { s in
+                    var next = bg
+                    next.gridStyle = s
+                    controller.setBackground(next)
+                }
+            )) {
+                ForEach(CanvasGridStyle.allCases) { s in
+                    Text(s.displayName).tag(s)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if bg.gridStyle != .none {
+                HStack {
+                    Text("Grid Opacity").font(.caption).foregroundStyle(.secondary)
+                    Slider(value: Binding(
+                        get: { bg.gridOpacity },
+                        set: { v in
+                            var next = bg
+                            next.gridOpacity = v
+                            controller.setBackground(next)
+                        }
+                    ), in: 0.15...1.0)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button("Choose Background Image…") {
+                    controller.attachCanvasBackgroundImagePanel()
+                }
+                .controlSize(.small)
+                if bg.imageAssetFileName != nil {
+                    Button("Clear Image") {
+                        var next = bg
+                        next.imageAssetFileName = nil
+                        controller.setBackground(next)
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            if bg.imageAssetFileName != nil {
+                Picker("Fit", selection: Binding(
+                    get: { bg.imageMode },
+                    set: { m in
+                        var next = bg
+                        next.imageMode = m
+                        controller.setBackground(next)
+                    }
+                )) {
+                    ForEach(CanvasImageMode.allCases) { m in
+                        Text(m.displayName).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                HStack {
+                    Text("Image Opacity").font(.caption).foregroundStyle(.secondary)
+                    Slider(value: Binding(
+                        get: { bg.imageOpacity },
+                        set: { v in
+                            var next = bg
+                            next.imageOpacity = v
+                            controller.setBackground(next)
+                        }
+                    ), in: 0.05...1.0)
+                }
+            }
         }
     }
 }

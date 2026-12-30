@@ -795,6 +795,16 @@ extension MindMapData {
             }
         }
         walk(rootID)
+        for fid in floatingRootIDs {
+            walk(fid)
+        }
+        for s in summaries {
+            walk(s.summaryTopicID)
+        }
+        // Fallback so orphaned/detached special nodes can still be deleted or moved
+        for id in ids where nodes[id] != nil && !visited.contains(id) {
+            ordered.append(id)
+        }
         return ordered
     }
 
@@ -821,6 +831,53 @@ extension MindMapData {
         guard floatingRootIDs.contains(id), var node = nodes[id] else { return }
         node.floatingOrigin = origin
         nodes[id] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func moveCallout(_ id: UUID, offsetFromParent: Point2D) {
+        guard var node = nodes[id], node.isCallout else { return }
+        node.manualOffset = offsetFromParent
+        nodes[id] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func resetCalloutOffset(_ id: UUID) {
+        guard var node = nodes[id], node.isCallout else { return }
+        node.manualOffset = nil
+        nodes[id] = node
+        modifiedAt = Date()
+    }
+
+    public mutating func removeSummary(id: UUID) {
+        guard let idx = summaries.firstIndex(where: { $0.id == id }) else { return }
+        let topicID = summaries[idx].summaryTopicID
+        summaries.remove(at: idx)
+        var toRemove = Set<UUID>([topicID])
+        for desc in allDescendants(of: topicID) {
+            toRemove.insert(desc)
+        }
+        for rid in toRemove {
+            nodes.removeValue(forKey: rid)
+        }
+        boundaries.removeAll { toRemove.contains($0.topicID) }
+        relationships.removeAll { toRemove.contains($0.fromID) || toRemove.contains($0.toID) }
+        modifiedAt = Date()
+    }
+
+    public mutating func setSubLayout(_ subLayout: MapLayoutKind?, on ids: Set<UUID>) {
+        var changed = false
+        for id in ids where id != rootID {
+            guard var node = nodes[id], node.subLayout != subLayout else { continue }
+            node.subLayout = subLayout
+            nodes[id] = node
+            changed = true
+        }
+        if changed { modifiedAt = Date() }
+    }
+
+    public mutating func setBackground(_ bg: CanvasBackground?) {
+        guard background != bg else { return }
+        background = bg
         modifiedAt = Date()
     }
 

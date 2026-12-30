@@ -149,7 +149,9 @@ final class PilotMapCoreTests: XCTestCase {
             map.setLayout(kind)
             let result = LayoutEngine.computeLayout(for: map)
             XCTAssertEqual(result.orderedNodes.count, map.nodes.count, "Layout \(kind) should place all visible nodes")
-            XCTAssertEqual(result.edges.count, map.nodes.count - 1, "Layout \(kind) should create N-1 edges")
+            if kind != .swimlane && kind != .venn {
+                XCTAssertEqual(result.edges.count, map.nodes.count - 1, "Layout \(kind) should create N-1 edges")
+            }
 
             for i in 0..<result.orderedNodes.count {
                 for j in (i + 1)..<result.orderedNodes.count {
@@ -936,5 +938,118 @@ final class PilotMapCoreTests: XCTestCase {
         map.balanceMap()
         let sides = Set([listNode, b2, b3].compactMap { map.nodes[$0]?.side })
         XCTAssertEqual(sides, [.left, .right])
+    }
+
+    // MARK: - v1.3.0 Tests (Summary Delete, Movable Callouts, Phase L1b Diagrams, Mixed Layouts, Templates & Background)
+
+    func testDeleteSummaryBracketAndFloatingTopicAndMovableCallout() throws {
+        var map = MindMapData.blank(title: "Root")
+        let a = map.addChild(to: map.rootID, title: "A", preferredSide: .right)!
+        let b = map.addChild(to: map.rootID, title: "B", preferredSide: .right)!
+        let callout = try XCTUnwrap(map.addCallout(to: a, title: "Note"))
+        let summaryTopic = try XCTUnwrap(map.addSummary(for: [a, b], title: "Sum"))
+        let floatID = map.addFloatingTopic(at: Point2D(x: 200, y: -150), title: "Float")
+
+        // Moving callout updates its layout position relative to parent
+        let beforeLayout = LayoutEngine.computeLayout(for: map)
+        let parentFrame = try XCTUnwrap(beforeLayout.nodes[a]?.frame)
+        map.moveCallout(callout, offsetFromParent: Point2D(x: 120, y: 90))
+        let movedLayout = LayoutEngine.computeLayout(for: map)
+        let movedCalloutFrame = try XCTUnwrap(movedLayout.nodes[callout]?.frame)
+        XCTAssertEqual(movedCalloutFrame.midX, parentFrame.midX + 120, accuracy: 0.5)
+        XCTAssertEqual(movedCalloutFrame.midY, parentFrame.midY + 90, accuracy: 0.5)
+
+        // Resetting callout returns it above parent
+        map.resetCalloutOffset(callout)
+        let resetLayout = LayoutEngine.computeLayout(for: map)
+        let resetFrame = try XCTUnwrap(resetLayout.nodes[callout]?.frame)
+        XCTAssertLessThan(resetFrame.maxY, parentFrame.minY)
+
+        // Deleting summary topic via deleteNodes removes both summary bracket & topic (leaves siblings intact!)
+        XCTAssertEqual(map.topLevelIDs(from: [summaryTopic]), [summaryTopic])
+        _ = map.deleteNodes([summaryTopic])
+        XCTAssertTrue(map.summaries.isEmpty)
+        XCTAssertNil(map.nodes[summaryTopic])
+        XCTAssertNotNil(map.nodes[a])
+        XCTAssertNotNil(map.nodes[b])
+
+        // Explicit removeSummary also cleans up bracket & topic
+        let summary2Topic = try XCTUnwrap(map.addSummary(for: [a], title: "Sum 2"))
+        let summary2ID = try XCTUnwrap(map.summaries.first?.id)
+        map.removeSummary(id: summary2ID)
+        XCTAssertTrue(map.summaries.isEmpty)
+        XCTAssertNil(map.nodes[summary2Topic])
+
+        // Deleting floating topic works cleanly via topLevelIDs + deleteNodes
+        XCTAssertEqual(map.topLevelIDs(from: [floatID]), [floatID])
+        _ = map.deleteNodes([floatID])
+        XCTAssertNil(map.nodes[floatID])
+        XCTAssertTrue(map.floatingRootIDs.isEmpty)
+    }
+
+    func testAllPhaseL1bDiagramLayoutsMixedLayoutTemplatesAndBackground() throws {
+        // Build a rich sample map and test all 6 new diagram layouts
+        var map = MindMapData.blank(title: "Diagram Test")
+        let b1 = map.addChild(to: map.rootID, title: "Stage 1", preferredSide: .right)!
+        let b2 = map.addChild(to: map.rootID, title: "Stage 2", preferredSide: .right)!
+        let b3 = map.addChild(to: map.rootID, title: "Stage 3", preferredSide: .right)!
+        _ = map.addChild(to: b1, title: "Task 1a")
+        _ = map.addChild(to: b2, title: "Task 2a")
+        _ = map.addChild(to: b3, title: "Task 3a")
+
+        let newLayouts: [MapLayoutKind] = [.timelineHorizontal, .timelineVertical, .flowchart, .swimlane, .fishbone, .venn]
+        for kind in newLayouts {
+            map.setLayout(kind)
+            let layout = LayoutEngine.computeLayout(for: map)
+            XCTAssertEqual(layout.nodes.count, map.nodes.count, "All nodes placed for \(kind.rawValue)")
+            switch kind {
+            case .timelineHorizontal, .timelineVertical, .fishbone:
+                XCTAssertEqual(layout.spines.count, 1, "Expected spine for \(kind.rawValue)")
+            case .flowchart:
+                XCTAssertTrue(layout.edges.allSatisfy(\.hasArrowhead), "Expected arrowheads for flowchart")
+            case .swimlane:
+                XCTAssertEqual(layout.swimLanes.count, 3)
+            case .venn:
+                XCTAssertEqual(layout.vennCircles.count, 3)
+            default:
+                break
+            }
+        }
+
+        // Mixed Layout (2.13): branch with subLayout uses flowchart arrowheads inside a radial map
+        map.setLayout(.radial)
+        map.setSubLayout(.flowchart, on: [b1])
+        let mixedLayout = LayoutEngine.computeLayout(for: map)
+        XCTAssertEqual(mixedLayout.nodes.count, map.nodes.count)
+        let subEdge = mixedLayout.edges.first { $0.parentID == b1 }
+        XCTAssertEqual(subEdge?.hasArrowhead, true)
+
+        // Templates Library (3.11)
+        XCTAssertGreaterThanOrEqual(MapTemplateLibrary.all.count, 8)
+        for tpl in MapTemplateLibrary.all {
+            let created = tpl.makeMap()
+            XCTAssertNotNil(created.rootNode)
+            XCTAssertEqual(created.layout, tpl.layout)
+        }
+
+        // Canvas Background persistence (3.12)
+        let bg = CanvasBackground(
+            colorHex: "#1E293B",
+            gridStyle: .crosshatch,
+            gridOpacity: 0.65,
+            imageAssetFileName: "bg.png",
+            imageOpacity: 0.3,
+            imageMode: .tile
+        )
+        map.setBackground(bg)
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapL1b-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let pkgURL = tempDir.appendingPathComponent("L1b.pilotmap", isDirectory: true)
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.background, bg)
+        XCTAssertEqual(reloaded.nodes[b1]?.subLayout, .flowchart)
     }
 }

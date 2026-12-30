@@ -57,6 +57,13 @@ struct ContentView: View {
                     Label("New Map", systemImage: "plus")
                 }
                 .help("Create a new mind map (⌘N)")
+
+                Button {
+                    doc.showTemplatePicker = true
+                } label: {
+                    Label("Templates", systemImage: "doc.badge.plus")
+                }
+                .help("Create a new map from a template (⇧⌘N)")
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
@@ -174,6 +181,7 @@ struct ContentView: View {
         .navigationTitle(doc.map.title)
         .sheet(isPresented: $showRenameSheet) { renameSheet }
         .sheet(isPresented: Bindable(doc).showThemeEditor) { ThemeEditorSheet(controller: doc) }
+        .sheet(isPresented: Bindable(doc).showTemplatePicker) { TemplatePickerSheet(library: library) }
         .sheet(isPresented: Bindable(doc).showGlobalSearch) { GlobalSearchSheet(controller: doc, library: library) }
         .sheet(item: Bindable(doc).pendingFileDrop) { drop in
             AttachFilePromptSheet(
@@ -475,11 +483,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "7"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
     }
 
     private var saveDotColor: Color {

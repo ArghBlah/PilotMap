@@ -99,10 +99,23 @@ final class MapCanvasRenderer {
         var hitZones: [UUID: NodeHitZones] = [:]
         let cullRect = (!isExport ? visibleCanvasRect?.insetBy(dx: -160, dy: -160) : nil)
 
+        // 0. Diagram background decorations (Swim Lanes & Venn Circles behind boundaries/edges/nodes)
+        for sl in layout.swimLanes {
+            drawSwimLane(ctx: ctx, lane: sl, colors: colors)
+        }
+        for vc in layout.vennCircles {
+            drawVennCircle(ctx: ctx, circle: vc, colors: colors)
+        }
+
         // 1. Boundaries (behind edges & nodes)
         for bl in layout.boundaries {
             if let cullRect, !bl.frame.cgRect.intersects(cullRect) { continue }
             drawBoundary(ctx: ctx, bl: bl, colors: colors)
+        }
+
+        // 1b. Diagram axis spines (Timelines & Fishbone)
+        for spine in layout.spines {
+            drawSpine(ctx: ctx, spine: spine, colors: colors)
         }
 
         // 2. Branch edges
@@ -286,6 +299,10 @@ final class MapCanvasRenderer {
             ctx.addCurve(to: edge.to.cgPoint, control1: edge.control1.cgPoint, control2: edge.control2.cgPoint)
         }
         ctx.strokePath()
+        if edge.hasArrowhead {
+            let fromPt = edge.lineStyle == .straight ? edge.from.cgPoint : edge.control2.cgPoint
+            drawArrowHead(ctx: ctx, tip: edge.to.cgPoint, from: fromPt, color: color)
+        }
         ctx.restoreGState()
     }
 
@@ -1340,11 +1357,33 @@ private extension MapCanvasRenderer {
     static func drawCalloutTail(ctx: CGContext, callout: CalloutLayout, colors: ResolvedThemeColors) {
         let cf = callout.frame.cgRect
         let anchor = callout.anchor.cgPoint
-        let baseX = max(cf.minX + 14, min(cf.maxX - 14, cf.midX - 8))
+        let dx = anchor.x - cf.midX
+        let dy = anchor.y - cf.midY
         let p = CGMutablePath()
-        p.move(to: CGPoint(x: baseX - 8, y: cf.maxY - 2))
-        p.addLine(to: anchor)
-        p.addLine(to: CGPoint(x: baseX + 8, y: cf.maxY - 2))
+
+        if abs(dx) / max(1, cf.width) > abs(dy) / max(1, cf.height) {
+            let baseY = max(cf.minY + 12, min(cf.maxY - 12, cf.midY))
+            if dx > 0 {
+                p.move(to: CGPoint(x: cf.maxX - 2, y: baseY - 8))
+                p.addLine(to: anchor)
+                p.addLine(to: CGPoint(x: cf.maxX - 2, y: baseY + 8))
+            } else {
+                p.move(to: CGPoint(x: cf.minX + 2, y: baseY - 8))
+                p.addLine(to: anchor)
+                p.addLine(to: CGPoint(x: cf.minX + 2, y: baseY + 8))
+            }
+        } else {
+            let baseX = max(cf.minX + 14, min(cf.maxX - 14, cf.midX))
+            if dy >= 0 {
+                p.move(to: CGPoint(x: baseX - 8, y: cf.maxY - 2))
+                p.addLine(to: anchor)
+                p.addLine(to: CGPoint(x: baseX + 8, y: cf.maxY - 2))
+            } else {
+                p.move(to: CGPoint(x: baseX - 8, y: cf.minY + 2))
+                p.addLine(to: anchor)
+                p.addLine(to: CGPoint(x: baseX + 8, y: cf.minY + 2))
+            }
+        }
         p.closeSubpath()
 
         ctx.saveGState()
@@ -1355,6 +1394,170 @@ private extension MapCanvasRenderer {
         ctx.setStrokeColor(colors.nodeBorder.cgColor)
         ctx.setLineWidth(1.2)
         ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    static func drawSpine(ctx: CGContext, spine: DiagramSpineLayout, colors: ResolvedThemeColors) {
+        let color = spine.colorHex.flatMap { NSColor(hex: $0) } ?? colors.rootFill
+        ctx.saveGState()
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(4.5)
+        ctx.setLineCap(.round)
+        ctx.beginPath()
+        ctx.move(to: spine.from.cgPoint)
+        ctx.addLine(to: spine.to.cgPoint)
+        ctx.strokePath()
+        if spine.hasArrowhead {
+            drawArrowHead(ctx: ctx, tip: spine.to.cgPoint, from: spine.from.cgPoint, color: color)
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawSwimLane(ctx: CGContext, lane: SwimLaneLayout, colors: ResolvedThemeColors) {
+        let color = lane.colorHex.flatMap { NSColor(hex: $0) } ?? colors.branchColor(at: 0)
+        let lr = lane.laneRect.cgRect
+        let hr = lane.headerRect.cgRect
+        let lp = CGPath(roundedRect: lr, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        let hp = CGPath(roundedRect: hr, cornerWidth: 10, cornerHeight: 10, transform: nil)
+
+        ctx.saveGState()
+        ctx.addPath(lp)
+        ctx.setFillColor(color.withAlphaComponent(colors.isDark ? 0.12 : 0.06).cgColor)
+        ctx.fillPath()
+        ctx.addPath(lp)
+        ctx.setStrokeColor(color.withAlphaComponent(0.35).cgColor)
+        ctx.setLineWidth(1.3)
+        ctx.strokePath()
+
+        ctx.addPath(hp)
+        ctx.setFillColor(color.withAlphaComponent(colors.isDark ? 0.25 : 0.14).cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
+
+    static func drawVennCircle(ctx: CGContext, circle: VennCircleLayout, colors: ResolvedThemeColors) {
+        let color = circle.colorHex.flatMap { NSColor(hex: $0) } ?? colors.branchColor(at: 0)
+        let r = CGFloat(circle.radius)
+        let rect = CGRect(x: CGFloat(circle.center.x) - r, y: CGFloat(circle.center.y) - r, width: r * 2, height: r * 2)
+        let path = CGPath(ellipseIn: rect, transform: nil)
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setFillColor(color.withAlphaComponent(colors.isDark ? 0.22 : 0.13).cgColor)
+        ctx.fillPath()
+        ctx.addPath(path)
+        ctx.setStrokeColor(color.withAlphaComponent(0.65).cgColor)
+        ctx.setLineWidth(2.0)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+}
+
+extension MapCanvasRenderer {
+    static func drawCanvasBackground(
+        ctx: CGContext,
+        bounds: CGRect,
+        pan: CGPoint,
+        zoom: CGFloat,
+        background: CanvasBackground?,
+        colors: ResolvedThemeColors,
+        packageURL: URL?
+    ) {
+        let bgColor = background?.colorHex.flatMap { NSColor(hex: $0) } ?? colors.canvasBg
+        ctx.setFillColor(bgColor.cgColor)
+        ctx.fill(bounds)
+
+        // Optional canvas background image
+        if let fileName = background?.imageAssetFileName,
+           let img = cachedImage(fileName: fileName, packageURL: packageURL) {
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(max(0.05, min(1.0, background?.imageOpacity ?? 0.25))))
+            let mode = background?.imageMode ?? .fill
+            switch mode {
+            case .fill:
+                let scale = max(bounds.width / max(1, img.size.width), bounds.height / max(1, img.size.height))
+                let w = img.size.width * scale
+                let h = img.size.height * scale
+                img.draw(in: CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h))
+            case .fit:
+                let scale = min(bounds.width / max(1, img.size.width), bounds.height / max(1, img.size.height))
+                let w = img.size.width * scale
+                let h = img.size.height * scale
+                img.draw(in: CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h))
+            case .tile:
+                let tw = max(48, img.size.width)
+                let th = max(48, img.size.height)
+                var x: CGFloat = 0
+                while x < bounds.width {
+                    var y: CGFloat = 0
+                    while y < bounds.height {
+                        img.draw(in: CGRect(x: x, y: y, width: tw, height: th))
+                        y += th
+                    }
+                    x += tw
+                }
+            }
+            ctx.restoreGState()
+        }
+
+        // Optional grid pattern (dots / lines / crosshatch)
+        let style = background?.gridStyle ?? (colors.showGrid ? .dots : .none)
+        guard style != .none else { return }
+        let scaled = 28 * zoom
+        guard scaled >= 9 else { return }
+        let opacity = CGFloat(max(0.1, min(1.0, background?.gridOpacity ?? 1.0)))
+        let gridColor = colors.gridColor.withAlphaComponent(colors.gridColor.alphaComponent * opacity)
+        let originX = (bounds.width / 2 + pan.x).truncatingRemainder(dividingBy: scaled)
+        let originY = (bounds.height / 2 + pan.y).truncatingRemainder(dividingBy: scaled)
+        let startX = originX < 0 ? originX + scaled : originX
+        let startY = originY < 0 ? originY + scaled : originY
+
+        ctx.saveGState()
+        switch style {
+        case .none:
+            break
+        case .dots:
+            ctx.setFillColor(gridColor.cgColor)
+            let r: CGFloat = min(1.3, max(0.75, zoom * 1.1))
+            var x = startX
+            while x < bounds.width {
+                var y = startY
+                while y < bounds.height {
+                    ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+                    y += scaled
+                }
+                x += scaled
+            }
+        case .lines:
+            ctx.setStrokeColor(gridColor.cgColor)
+            ctx.setLineWidth(0.75)
+            var y = startY
+            while y < bounds.height {
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: 0, y: y))
+                ctx.addLine(to: CGPoint(x: bounds.width, y: y))
+                ctx.strokePath()
+                y += scaled
+            }
+        case .crosshatch:
+            ctx.setStrokeColor(gridColor.cgColor)
+            ctx.setLineWidth(0.7)
+            var x = startX
+            while x < bounds.width {
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: x, y: 0))
+                ctx.addLine(to: CGPoint(x: x, y: bounds.height))
+                ctx.strokePath()
+                x += scaled
+            }
+            var y = startY
+            while y < bounds.height {
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: 0, y: y))
+                ctx.addLine(to: CGPoint(x: bounds.width, y: y))
+                ctx.strokePath()
+                y += scaled
+            }
+        }
         ctx.restoreGState()
     }
 }

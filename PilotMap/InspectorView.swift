@@ -286,6 +286,23 @@ private struct StyleInspectorTab: View {
                         .labelsHidden()
                     }
                 }
+
+                section("Branch Layout (Mixed)") {
+                    Picker("Sub-Layout", selection: Binding(
+                        get: { node.subLayout },
+                        set: { next in controller.setSubLayout(next, on: controller.selectedIDs) }
+                    )) {
+                        Text("Inherit Map Layout").tag(Optional<MapLayoutKind>.none)
+                        Divider()
+                        ForEach(MapLayoutKind.mixedSubLayoutOptions) { kind in
+                            Label(kind.displayName, systemImage: kind.symbolName).tag(Optional(kind))
+                        }
+                    }
+                    .labelsHidden()
+                    Text("Override how this branch's subtopics are arranged inside any map.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             // Boundary

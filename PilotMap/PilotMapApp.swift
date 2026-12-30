@@ -84,6 +84,8 @@ struct PilotMapApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Mind Map") { library.createNewMap() }
                     .keyboardShortcut("n", modifiers: .command)
+                Button("New from Template…") { doc.showTemplatePicker = true }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Open .pilotmap…") { library.openExternalMapPanel() }
                     .keyboardShortcut("o", modifiers: .command)
                 Divider()

@@ -86,6 +86,20 @@ final class LibraryManager {
         }
     }
 
+    func createMapFromTemplate(_ template: MapTemplate) {
+        document.flushSaveNow()
+        do {
+            let initial = template.makeMap()
+            let (url, map) = try MapPackageStore.createNewMap(named: template.title, in: libraryURL, initialData: initial)
+            refresh()
+            activeURL = url
+            document.load(map: map, from: url)
+            document.requestFitToWindow()
+        } catch {
+            lastError = "Couldn't create map from template: \(error.localizedDescription)"
+        }
+    }
+
     func openMap(at url: URL, selectTopicID: UUID? = nil) {
         document.flushSaveNow()
         do {

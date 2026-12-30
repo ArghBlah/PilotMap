@@ -59,6 +59,7 @@ final class MapDocumentController {
     var showInspector: Bool = true
     var inspectorTab: InspectorTab = .style
     var showThemeEditor: Bool = false
+    var showTemplatePicker: Bool = false
     var showGlobalSearch: Bool = false
     var searchCurrentMapOnly: Bool = false
     var pendingFileDrop: PendingFileDrop?
@@ -539,6 +540,94 @@ final class MapDocumentController {
         recomputeLayout()
         layoutVersion &+= 1
         scheduleAutoSave()
+    }
+
+    func previewMoveCallout(_ id: UUID, offset: Point2D) {
+        guard map.nodes[id]?.isCallout == true else { return }
+        map.moveCallout(id, offsetFromParent: offset)
+        recomputeLayout()
+    }
+
+    func commitMoveCallout(beforeMap: MindMapData) {
+        guard map != beforeMap else { return }
+        undoHistory.record(previousState: beforeMap, label: "Move Callout")
+        map.modifiedAt = Date()
+        recomputeLayout()
+        layoutVersion &+= 1
+        scheduleAutoSave()
+    }
+
+    func resetCalloutPosition(_ id: UUID) {
+        guard map.nodes[id]?.isCallout == true else { return }
+        performMutation(actionName: "Reset Callout Position") { m in
+            m.resetCalloutOffset(id)
+        }
+    }
+
+    func deleteSummary(id: UUID) {
+        guard let summary = map.summaries.first(where: { $0.id == id }) else { return }
+        let removedTopic = summary.summaryTopicID
+        performMutation(actionName: "Delete Summary Bracket") { m in
+            m.removeSummary(id: id)
+        }
+        if selectedIDs.contains(removedTopic) {
+            selectedIDs = [map.rootID]
+            primarySelectedID = map.rootID
+        }
+    }
+
+    func setSubLayout(_ subLayout: MapLayoutKind?, on ids: Set<UUID>) {
+        performMutation(actionName: "Change Branch Layout") { m in
+            m.setSubLayout(subLayout, on: ids)
+        }
+    }
+
+    func setBackground(_ background: CanvasBackground?) {
+        performMutation(actionName: "Change Canvas Background") { m in
+            m.setBackground(background)
+        }
+    }
+
+    func attachCanvasBackgroundImagePanel() {
+        guard let packageURL else {
+            onError?("Save the map before choosing a background image.")
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.title = "Choose Canvas Background Image"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        if panel.runModal() == .OK, let url = panel.url {
+            guard let nsImage = NSImage(contentsOf: url),
+                  let rawData = try? Data(contentsOf: url) else {
+                onError?("Could not read image “\(url.lastPathComponent)”.")
+                return
+            }
+            let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()
+            let supportedExt = ["png", "jpg", "jpeg", "gif", "webp", "heic"].contains(ext) ? ext : "png"
+            let saveData: Data
+            if supportedExt == ext {
+                saveData = rawData
+            } else if let png = nsImage.pngData() {
+                saveData = png
+            } else {
+                saveData = rawData
+            }
+            do {
+                let fileName = try MapPackageStore.saveAsset(data: saveData, fileExtension: supportedExt, in: packageURL)
+                var bg = map.background ?? CanvasBackground(
+                    colorHex: nil,
+                    gridStyle: activeTheme.showGrid ? .dots : .none,
+                    gridOpacity: 1.0
+                )
+                bg.imageAssetFileName = fileName
+                setBackground(bg)
+            } catch {
+                onError?("Could not save background image: \(error.localizedDescription)")
+            }
+        }
     }
 
     func addCalloutOnSelected() {

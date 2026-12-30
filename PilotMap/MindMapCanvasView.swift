@@ -37,6 +37,7 @@ private enum CanvasInteraction {
     case potentialNodeDrag(nodeID: UUID, startView: CGPoint, startCanvas: CGPoint, movingIDs: [UUID])
     case draggingNodes(movingIDs: [UUID], currentCanvas: CGPoint, dropTarget: DropTarget?)
     case draggingFloatingTopic(nodeID: UUID, startCanvas: CGPoint, initialOrigin: Point2D, beforeMap: MindMapData)
+    case draggingCallout(nodeID: UUID, parentID: UUID, startCanvas: CGPoint, initialOffset: Point2D, beforeMap: MindMapData)
     case draggingRelationshipHandle(relID: UUID, handle: RelationshipHandleKind, beforeMap: MindMapData)
     case resizingItem(target: SelectedTopicItem, startCanvas: CGPoint, initialSize: Double, aspectRatio: Double, beforeMap: MindMapData)
 }
@@ -252,6 +253,16 @@ final class MindMapCanvasNSView: NSView {
         return nil
     }
 
+    private func hitTestSummaryBracket(at canvasPt: CGPoint) -> SummaryBracketLayout? {
+        let p = Point2D(canvasPt)
+        for sb in layoutResult.summaryBrackets.reversed() {
+            if sb.bracketRect.insetBy(dx: -8, dy: -4).contains(p) {
+                return sb
+            }
+        }
+        return nil
+    }
+
     private func hitTestSelectedRelationshipHandle(at canvasPt: CGPoint) -> (UUID, RelationshipHandleKind)? {
         guard let selID = controller?.selectedRelationshipID,
               let rl = layoutResult.relationships.first(where: { $0.id == selID }) else { return nil }
@@ -310,16 +321,18 @@ final class MindMapCanvasNSView: NSView {
         let systemIsDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let colors = ResolvedThemeColors.resolve(theme: controller.activeTheme, systemIsDark: systemIsDark)
 
-        // 1. Background
-        ctx.setFillColor(colors.canvasBg.cgColor)
-        ctx.fill(bounds)
+        // 1. Background (color, optional image, and grid pattern)
+        MapCanvasRenderer.drawCanvasBackground(
+            ctx: ctx,
+            bounds: bounds,
+            pan: pan,
+            zoom: zoom,
+            background: controller.map.background,
+            colors: colors,
+            packageURL: controller.packageURL
+        )
 
-        // 2. Dot grid
-        if colors.showGrid {
-            drawDotGrid(ctx: ctx, color: colors.gridColor)
-        }
-
-        // 3. Camera transform
+        // 2. Camera transform
         ctx.saveGState()
         ctx.translateBy(x: bounds.width / 2 + pan.x, y: bounds.height / 2 + pan.y)
         ctx.scaleBy(x: zoom, y: zoom)
@@ -406,26 +419,6 @@ final class MindMapCanvasNSView: NSView {
         }
 
         ctx.restoreGState()
-    }
-
-    private func drawDotGrid(ctx: CGContext, color: NSColor) {
-        let scaled = 28 * zoom
-        guard scaled >= 9 else { return }
-        ctx.setFillColor(color.cgColor)
-        let originX = (bounds.width / 2 + pan.x).truncatingRemainder(dividingBy: scaled)
-        let originY = (bounds.height / 2 + pan.y).truncatingRemainder(dividingBy: scaled)
-        let startX = originX < 0 ? originX + scaled : originX
-        let startY = originY < 0 ? originY + scaled : originY
-        let r: CGFloat = min(1.3, max(0.75, zoom * 1.1))
-        var x = startX
-        while x < bounds.width {
-            var y = startY
-            while y < bounds.height {
-                ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-                y += scaled
-            }
-            x += scaled
-        }
     }
 
     private func drawDropTarget(ctx: CGContext, target: DropTarget) {
@@ -795,6 +788,13 @@ final class MindMapCanvasNSView: NSView {
             return
         }
 
+        // Summary bracket hit (single-click selects its summary topic so Delete removes bracket + topic)
+        if let sb = hitTestSummaryBracket(at: cp) {
+            controller.select(sb.summaryTopicID)
+            needsDisplay = true
+            return
+        }
+
         // Relationship hit
         if let relID = hitTestRelationship(at: cp) {
             controller.selectRelationship(relID)
@@ -858,6 +858,23 @@ final class MindMapCanvasNSView: NSView {
                         initialOrigin: origin,
                         beforeMap: controller.map
                     )
+                } else if movingIDs.count == 1,
+                          let node = controller.map.nodes[nodeID],
+                          node.isCallout,
+                          let parentID = node.parentID,
+                          let pFrame = layoutResult.nodes[parentID]?.frame,
+                          let cFrame = layoutResult.nodes[nodeID]?.frame {
+                    let initialOffset = node.manualOffset ?? Point2D(
+                        x: cFrame.midX - pFrame.midX,
+                        y: cFrame.midY - pFrame.midY
+                    )
+                    interaction = .draggingCallout(
+                        nodeID: nodeID,
+                        parentID: parentID,
+                        startCanvas: startCanvas,
+                        initialOffset: initialOffset,
+                        beforeMap: controller.map
+                    )
                 } else {
                     let drop = computeDropTarget(at: cp, movingIDs: movingIDs)
                     interaction = .draggingNodes(movingIDs: movingIDs, currentCanvas: cp, dropTarget: drop)
@@ -870,6 +887,13 @@ final class MindMapCanvasNSView: NSView {
                 y: initialOrigin.y + Double(cp.y - startCanvas.y)
             )
             controller.previewMoveFloatingTopic(nodeID, to: newOrigin)
+            needsDisplay = true
+        case .draggingCallout(let nodeID, _, let startCanvas, let initialOffset, _):
+            let newOffset = Point2D(
+                x: initialOffset.x + Double(cp.x - startCanvas.x),
+                y: initialOffset.y + Double(cp.y - startCanvas.y)
+            )
+            controller.previewMoveCallout(nodeID, offset: newOffset)
             needsDisplay = true
         case .draggingNodes(let movingIDs, _, _):
             let drop = computeDropTarget(at: cp, movingIDs: movingIDs)
@@ -928,6 +952,8 @@ final class MindMapCanvasNSView: NSView {
             }
         case .draggingFloatingTopic(_, _, _, let beforeMap):
             controller.commitMoveFloatingTopic(beforeMap: beforeMap)
+        case .draggingCallout(_, _, _, _, let beforeMap):
+            controller.commitMoveCallout(beforeMap: beforeMap)
         case .draggingRelationshipHandle(_, _, let beforeMap):
             controller.commitRelationshipGeometry(beforeMap: beforeMap)
             NSCursor.arrow.set()
@@ -1137,6 +1163,17 @@ final class MindMapCanvasNSView: NSView {
             mailItem.target = self
 
             menu.addItem(.separator())
+            if node?.isCallout == true {
+                let resetCallout = menu.addItem(withTitle: "Reset Callout Position", action: #selector(ctxResetCallout(_:)), keyEquivalent: "")
+                resetCallout.target = self
+                resetCallout.representedObject = nodeID
+            }
+            if node?.isSummary == true,
+               let summary = controller.map.summaries.first(where: { $0.summaryTopicID == nodeID }) {
+                let delSum = menu.addItem(withTitle: "Delete Summary Bracket", action: #selector(ctxDeleteSummary(_:)), keyEquivalent: "")
+                delSum.target = self
+                delSum.representedObject = summary.id
+            }
             let calloutItem = menu.addItem(withTitle: "Add Callout", action: #selector(ctxAddCallout), keyEquivalent: "")
             calloutItem.target = self
             if !isRoot {
@@ -1171,6 +1208,11 @@ final class MindMapCanvasNSView: NSView {
                 )
                 delItem.target = self
             }
+        } else if let sb = hitTestSummaryBracket(at: cp) {
+            controller.select(sb.summaryTopicID)
+            let delSum = menu.addItem(withTitle: "Delete Summary Bracket", action: #selector(ctxDeleteSummary(_:)), keyEquivalent: "")
+            delSum.target = self
+            delSum.representedObject = sb.id
         } else if let relID = hitTestRelationship(at: cp) {
             controller.selectRelationship(relID)
             let delItem = menu.addItem(withTitle: "Delete Relationship", action: #selector(ctxDeleteRel), keyEquivalent: "")
@@ -1204,6 +1246,16 @@ final class MindMapCanvasNSView: NSView {
     @objc private func ctxOpenNotes() { controller?.showInspector = true; controller?.inspectorTab = .notes }
     @objc private func ctxAttachPilotMail() { controller?.showPilotMailPicker = true }
     @objc private func ctxAddCallout() { controller?.addCalloutOnSelected() }
+    @objc private func ctxResetCallout(_ sender: NSMenuItem) {
+        if let nid = sender.representedObject as? UUID {
+            controller?.resetCalloutPosition(nid)
+        }
+    }
+    @objc private func ctxDeleteSummary(_ sender: NSMenuItem) {
+        if let sid = sender.representedObject as? UUID {
+            controller?.deleteSummary(id: sid)
+        }
+    }
     @objc private func ctxAddSummary() { controller?.addSummaryBracketOnSelected() }
     @objc private func ctxFocusBranch() { controller?.focusOnSelectedBranch() }
     @objc private func ctxSplit() { controller?.splitSelectedTopic() }
