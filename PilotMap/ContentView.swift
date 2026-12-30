@@ -558,11 +558,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.1"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "13"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "14"
     }
 
     private var saveDotColor: Color {

@@ -3,7 +3,7 @@
 **Target Platforms:** macOS & iPhone (all phases complete!)  
 **Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
 **GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
-**Current Version:** `v1.7.0` (Build `13`) — *Ready for testing*  
+**Current Version:** `v1.7.1` (Build `14`) — *Ready for testing*  
 **Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
 
 > **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
@@ -139,7 +139,7 @@
 - `9.5` **Interactive HTML5 Map Export** — saves a self-contained single `.html` file with zoom/pan, Map/Outline toggle, live search, and a topic details drawer (no internet connection required)
 - `9.8` **Private / Sanitized Share Export** (`⌥⌘E`) — exports a clean copy of your map while leaving the original untouched, letting you strip emails, mail folders, attachments, calendar events, notes, properties, or costs, exclude tagged private branches, and redact email addresses and phone numbers
 
-### ✅ `v1.7.0` — Dock Icon Fix, Menu Bar Quit & Phase L5: Dropbox Sync & iPhone Companion App *(Current)*
+### ✅ `v1.7.0` — Dock Icon Fix, Menu Bar Quit & Phase L5: Dropbox Sync & iPhone Companion App
 - **Dock Icon Fix** — explicitly renders the full-resolution `DockIcon` squircle icon onto the macOS Dock tile on launch so the PilotMap icon always appears sharply in both Finder and the Dock
 - **Menu Bar Quick Capture Quit Button** — added **Quit PilotMap** at the bottom of the menu bar popover (saves all work before quitting), plus reopening the main window cleanly when clicking **Open PilotMap**
 - `10.1` **Dropbox Sync for Map Folders & Embedded Files** (`⌥⌘S` / `⇧⌥⌘S`) — matching PilotMail's OAuth2 PKCE + App Folder setup (`pilotmap-dropbox://auth`), syncs maps, embedded files, emails, assets, and cached previews incrementally (only changed files transfer), with connected device tracking and a 1-click **Sync Now** toolbar button
@@ -149,6 +149,10 @@
 - `10.5` **iPhone App — Deep-Link to PilotPhone** — tap **PilotMail** inside embedded emails or Calendar button to jump directly into PilotPhone (`pilotmail://open-email`, `open-todo`, `open-calendar`) *(requires rebuilding PilotPhone)*
 - `10.6` **iPhone Share Sheet Extension (`PilotMapShareExtension`)** — share web links, text, images, or files straight from Safari or any iOS app into any PilotMap mind map
 - `10.7` **Conflict Safety & Automatic Snapshot Backups** — automatically saves timestamped `backups/snapshot-*.json` copies before sync updates, conflicts, and restores (with 1-click **Restore** & **Save Snapshot Now**); concurrent edits on two devices keep the newer copy AND preserve the other device's version as a separate `(Conflict from ...)` map so nothing is ever lost
+
+### ✅ `v1.7.1` — Dock Icon & iPhone Pinch-to-Zoom Fixes *(Current)*
+- **Dock Icon Fix (macOS)** — removed the manual Dock tile override that turned transparent after launch so macOS displays PilotMap's crisp native `AppIcon` cleanly in both Finder and the Dock
+- `10.2` **iPhone Pinch-to-Zoom Fix** — switched `PilotMapMobile` canvas gestures to simultaneous UIKit pinch/pan/tap recognizers powered by `CanvasViewportMath.zoomAroundAnchor`, so pinching zooms right toward the spot between your fingers instead of pulling toward the center topic
 
 ---
 

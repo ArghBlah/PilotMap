@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PilotMapCore
 
 struct MobileCanvasView: View {
@@ -9,9 +10,7 @@ struct MobileCanvasView: View {
     let onToggleCollapse: (UUID) -> Void
 
     @State private var scale: CGFloat = 0.85
-    @State private var baseScale: CGFloat = 0.85
     @State private var offset: CGSize = .zero
-    @State private var baseOffset: CGSize = .zero
     @State private var lastViewportSize: CGSize = CGSize(width: 390, height: 640)
 
     private var theme: MapTheme { map.resolvedTheme() }
@@ -156,21 +155,41 @@ struct MobileCanvasView: View {
                         }
                     }
                 }
-                .contentShape(Rectangle())
-                .gesture(panGesture)
-                .simultaneousGesture(zoomGesture)
-                .onTapGesture(count: 2) { location in
-                    if let hitID = hitTestNode(at: location, in: geo.size, layout: currentLayout) {
-                        selectedNodeID = hitID
-                        onEditTopic(hitID)
-                    }
-                }
-                .onTapGesture(count: 1) { location in
-                    if let badgeID = hitTestCollapseBadge(at: location, in: geo.size, layout: currentLayout) {
-                        onToggleCollapse(badgeID)
-                    } else if let hitID = hitTestNode(at: location, in: geo.size, layout: currentLayout) {
-                        selectedNodeID = hitID
-                    }
+                .overlay {
+                    MobileCanvasGestureOverlay(
+                        onPanDelta: { delta in
+                            offset = CGSize(
+                                width: offset.width + delta.width,
+                                height: offset.height + delta.height
+                            )
+                        },
+                        onPinch: { anchor, factor in
+                            let res = CanvasViewportMath.zoomAroundAnchor(
+                                anchor: Point2D(x: Double(anchor.x), y: Double(anchor.y)),
+                                viewportSize: Size2D(width: Double(geo.size.width), height: Double(geo.size.height)),
+                                currentScale: Double(scale),
+                                currentOffset: Point2D(x: Double(offset.width), y: Double(offset.height)),
+                                scaleFactor: Double(factor),
+                                minScale: 0.25,
+                                maxScale: 3.5
+                            )
+                            scale = CGFloat(res.scale)
+                            offset = CGSize(width: res.offset.x, height: res.offset.y)
+                        },
+                        onSingleTap: { location in
+                            if let badgeID = hitTestCollapseBadge(at: location, in: geo.size, layout: currentLayout) {
+                                onToggleCollapse(badgeID)
+                            } else if let hitID = hitTestNode(at: location, in: geo.size, layout: currentLayout) {
+                                selectedNodeID = hitID
+                            }
+                        },
+                        onDoubleTap: { location in
+                            if let hitID = hitTestNode(at: location, in: geo.size, layout: currentLayout) {
+                                selectedNodeID = hitID
+                                onEditTopic(hitID)
+                            }
+                        }
+                    )
                 }
             }
             .onAppear {
@@ -195,30 +214,6 @@ struct MobileCanvasView: View {
         return colorFromHex(theme.canvasBgHex)
     }
 
-    private var panGesture: some Gesture {
-        DragGesture()
-            .onChanged { value in
-                offset = CGSize(
-                    width: baseOffset.width + value.translation.width,
-                    height: baseOffset.height + value.translation.height
-                )
-            }
-            .onEnded { _ in
-                baseOffset = offset
-            }
-    }
-
-    private var zoomGesture: some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                let next = min(3.0, max(0.25, baseScale * value.magnification))
-                scale = next
-            }
-            .onEnded { _ in
-                baseScale = scale
-            }
-    }
-
     private func fitToScreen(layout: MapLayoutResult, viewport: CGSize) {
         let bounds = layout.bounds
         guard bounds.width > 10, bounds.height > 10, viewport.width > 20, viewport.height > 20 else { return }
@@ -227,12 +222,10 @@ struct MobileCanvasView: View {
         let sy = (viewport.height - pad) / CGFloat(bounds.height)
         let fit = min(1.3, max(0.25, min(sx, sy)))
         scale = fit
-        baseScale = fit
         offset = CGSize(
             width: -CGFloat(bounds.midX) * fit,
             height: -CGFloat(bounds.midY) * fit
         )
-        baseOffset = offset
     }
 
     private func canvasPoint(from screenPoint: CGPoint, viewport: CGSize) -> Point2D {
@@ -269,5 +262,109 @@ struct MobileCanvasView: View {
         let g = Double((val >> 8) & 0xFF) / 255.0
         let b = Double(val & 0xFF) / 255.0
         return Color(red: r, green: g, blue: b)
+    }
+}
+
+private struct MobileCanvasGestureOverlay: UIViewRepresentable {
+    let onPanDelta: (CGSize) -> Void
+    let onPinch: (CGPoint, CGFloat) -> Void
+    let onSingleTap: (CGPoint) -> Void
+    let onDoubleTap: (CGPoint) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            onPanDelta: onPanDelta,
+            onPinch: onPinch,
+            onSingleTap: onSingleTap,
+            onDoubleTap: onDoubleTap
+        )
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isMultipleTouchEnabled = true
+
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
+
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePinch(_:)))
+        pinch.delegate = context.coordinator
+        view.addGestureRecognizer(pinch)
+
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        view.addGestureRecognizer(doubleTap)
+
+        let singleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSingleTap(_:)))
+        singleTap.numberOfTapsRequired = 1
+        singleTap.require(toFail: doubleTap)
+        view.addGestureRecognizer(singleTap)
+
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onPanDelta = onPanDelta
+        context.coordinator.onPinch = onPinch
+        context.coordinator.onSingleTap = onSingleTap
+        context.coordinator.onDoubleTap = onDoubleTap
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onPanDelta: (CGSize) -> Void
+        var onPinch: (CGPoint, CGFloat) -> Void
+        var onSingleTap: (CGPoint) -> Void
+        var onDoubleTap: (CGPoint) -> Void
+
+        init(
+            onPanDelta: @escaping (CGSize) -> Void,
+            onPinch: @escaping (CGPoint, CGFloat) -> Void,
+            onSingleTap: @escaping (CGPoint) -> Void,
+            onDoubleTap: @escaping (CGPoint) -> Void
+        ) {
+            self.onPanDelta = onPanDelta
+            self.onPinch = onPinch
+            self.onSingleTap = onSingleTap
+            self.onDoubleTap = onDoubleTap
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer) ||
+            (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer)
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard recognizer.state == .changed, let view = recognizer.view else { return }
+            let t = recognizer.translation(in: view)
+            if t.x != 0 || t.y != 0 {
+                onPanDelta(CGSize(width: t.x, height: t.y))
+                recognizer.setTranslation(.zero, in: view)
+            }
+        }
+
+        @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+            guard recognizer.state == .changed, let view = recognizer.view else { return }
+            let anchor = recognizer.location(in: view)
+            let factor = recognizer.scale
+            if abs(factor - 1.0) > 0.0001 {
+                onPinch(anchor, factor)
+                recognizer.scale = 1.0
+            }
+        }
+
+        @objc func handleSingleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let view = recognizer.view else { return }
+            onSingleTap(recognizer.location(in: view))
+        }
+
+        @objc func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let view = recognizer.view else { return }
+            onDoubleTap(recognizer.location(in: view))
+        }
     }
 }

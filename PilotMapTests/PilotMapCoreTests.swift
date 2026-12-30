@@ -1730,4 +1730,66 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertEqual(captured?.attachments.count, 1)
         XCTAssertEqual(captured?.attachments.first?.storageMode, .embedded)
     }
+
+    func testPinchZoomKeepsAnchorPointFixed() {
+        let viewport = Size2D(width: 390, height: 760)
+        let anchor = Point2D(x: 310, y: 185)
+        let startScale = 0.85
+        let startOffset = Point2D(x: -40, y: 25)
+
+        // Canvas coordinate under anchor before zoom
+        let canvasBefore = Point2D(
+            x: (anchor.x - viewport.width / 2.0 - startOffset.x) / startScale,
+            y: (anchor.y - viewport.height / 2.0 - startOffset.y) / startScale
+        )
+
+        // Zoom in around off-center anchor
+        let zoomedIn = CanvasViewportMath.zoomAroundAnchor(
+            anchor: anchor,
+            viewportSize: viewport,
+            currentScale: startScale,
+            currentOffset: startOffset,
+            scaleFactor: 1.8
+        )
+        let canvasAfterIn = Point2D(
+            x: (anchor.x - viewport.width / 2.0 - zoomedIn.offset.x) / zoomedIn.scale,
+            y: (anchor.y - viewport.height / 2.0 - zoomedIn.offset.y) / zoomedIn.scale
+        )
+        XCTAssertEqual(canvasAfterIn.x, canvasBefore.x, accuracy: 1e-6)
+        XCTAssertEqual(canvasAfterIn.y, canvasBefore.y, accuracy: 1e-6)
+
+        // Zoom out around same anchor
+        let zoomedOut = CanvasViewportMath.zoomAroundAnchor(
+            anchor: anchor,
+            viewportSize: viewport,
+            currentScale: zoomedIn.scale,
+            currentOffset: zoomedIn.offset,
+            scaleFactor: 0.45
+        )
+        let canvasAfterOut = Point2D(
+            x: (anchor.x - viewport.width / 2.0 - zoomedOut.offset.x) / zoomedOut.scale,
+            y: (anchor.y - viewport.height / 2.0 - zoomedOut.offset.y) / zoomedOut.scale
+        )
+        XCTAssertEqual(canvasAfterOut.x, canvasBefore.x, accuracy: 1e-6)
+        XCTAssertEqual(canvasAfterOut.y, canvasBefore.y, accuracy: 1e-6)
+
+        // Clamping respects minScale and maxScale
+        let clampedHigh = CanvasViewportMath.zoomAroundAnchor(
+            anchor: anchor,
+            viewportSize: viewport,
+            currentScale: 3.0,
+            currentOffset: .zero,
+            scaleFactor: 5.0
+        )
+        XCTAssertEqual(clampedHigh.scale, 3.5, accuracy: 1e-6)
+
+        let clampedLow = CanvasViewportMath.zoomAroundAnchor(
+            anchor: anchor,
+            viewportSize: viewport,
+            currentScale: 0.4,
+            currentOffset: .zero,
+            scaleFactor: 0.1
+        )
+        XCTAssertEqual(clampedLow.scale, 0.25, accuracy: 1e-6)
+    }
 }
