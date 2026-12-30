@@ -1537,4 +1537,197 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertNotNil(map.nodes[priv])
         XCTAssertEqual(map.nodes[pub]?.emails.count, 1)
     }
+
+    // MARK: - Phase L5: Dropbox Sync, Backups, Deep Links & Share Sheet
+
+    func testSnapshotBackupCreationListingPruningAndRestore() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapBackupTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (mapURL, original) = try MapPackageStore.createNewMap(named: "Backup Plan", in: tempDir)
+        let firstBackup = try MapPackageStore.createSnapshotBackup(of: mapURL, reason: "initial", maxKeep: 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: firstBackup.url.path))
+
+        // Mutate map and verify pruning beyond maxKeep
+        var modified = original
+        modified.title = "Changed Plan"
+        modified.addChild(to: modified.rootID, title: "Extra Topic")
+        try MapPackageStore.save(modified, to: mapURL)
+        _ = try MapPackageStore.createSnapshotBackup(of: mapURL, reason: "edit-1", maxKeep: 5)
+        _ = try MapPackageStore.createSnapshotBackup(of: mapURL, reason: "edit-2", maxKeep: 5)
+        _ = try MapPackageStore.createSnapshotBackup(of: mapURL, reason: "edit-3", maxKeep: 5)
+
+        // Restore firstBackup before testing pruning
+        let restored = try MapPackageStore.restoreSnapshotBackup(firstBackup, into: mapURL)
+        XCTAssertEqual(restored.title, "Backup Plan")
+        XCTAssertEqual(restored.nodes.count, original.nodes.count)
+
+        let reloaded = try MapPackageStore.load(from: mapURL)
+        XCTAssertEqual(reloaded.title, "Backup Plan")
+        XCTAssertEqual(reloaded.syncRevision, 1)
+
+        // Now prune to 3 most recent backups
+        _ = try MapPackageStore.createSnapshotBackup(of: mapURL, reason: "prune-check", maxKeep: 3)
+        let listed = MapPackageStore.listSnapshotBackups(in: mapURL)
+        XCTAssertEqual(listed.count, 3)
+
+        // Conflict copy preserves distinct UUID and title suffix
+        let conflictURL = try MapPackageStore.createConflictCopy(of: mapURL, sourceDeviceName: "Erik's iPhone", in: tempDir)
+        let conflictMap = try MapPackageStore.load(from: conflictURL)
+        XCTAssertNotEqual(conflictMap.id, original.id)
+        XCTAssertTrue(conflictMap.title.contains("Conflict from Erik's iPhone"))
+    }
+
+    func testSyncPlannerUploadsDownloadsAndConflictCopyPreservation() throws {
+        let now = Date()
+        let earlier = now.addingTimeInterval(-600)
+        let idUpload = UUID()
+        let idDownloadNew = UUID()
+        let idDownloadUpdate = UUID()
+        let idConflict = UUID()
+
+        let localUpload = MapSyncManifest(
+            mapID: idUpload, title: "Local New", syncRevision: 1, modifiedAt: now,
+            deviceID: "mac", deviceName: "Mac", mapJSONHash: "h1", files: []
+        )
+        let remoteDownloadNew = MapSyncManifest(
+            mapID: idDownloadNew, title: "Remote New", syncRevision: 1, modifiedAt: now,
+            deviceID: "ios", deviceName: "iPhone", mapJSONHash: "h2", files: []
+        )
+        let localStale = MapSyncManifest(
+            mapID: idDownloadUpdate, title: "Shared", syncRevision: 1, modifiedAt: earlier,
+            deviceID: "mac", deviceName: "Mac", mapJSONHash: "base", files: []
+        )
+        let remoteNewer = MapSyncManifest(
+            mapID: idDownloadUpdate, title: "Shared", syncRevision: 2, modifiedAt: now,
+            deviceID: "ios", deviceName: "iPhone", mapJSONHash: "remote-v2", files: []
+        )
+        let localConflict = MapSyncManifest(
+            mapID: idConflict, title: "Both Edited", syncRevision: 2, modifiedAt: earlier,
+            deviceID: "mac", deviceName: "Mac", mapJSONHash: "local-v2", files: []
+        )
+        let remoteConflict = MapSyncManifest(
+            mapID: idConflict, title: "Both Edited", syncRevision: 2, modifiedAt: now,
+            deviceID: "ios", deviceName: "iPhone", mapJSONHash: "remote-v2", files: []
+        )
+
+        let ledger = MapSyncLedger(entries: [
+            idDownloadUpdate.uuidString: MapSyncLedgerEntry(lastSyncedMapHash: "base", lastSyncedRevision: 1),
+            idConflict.uuidString: MapSyncLedgerEntry(lastSyncedMapHash: "base", lastSyncedRevision: 1)
+        ])
+
+        let actions = MapSyncPlanner.plan(
+            localMaps: [localUpload, localStale, localConflict],
+            remoteManifests: [remoteDownloadNew, remoteNewer, remoteConflict],
+            ledger: ledger
+        )
+        let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.mapID, $0.kind) })
+        XCTAssertEqual(byID[idUpload], .uploadNewMap)
+        XCTAssertEqual(byID[idDownloadNew], .downloadNewMap)
+        XCTAssertEqual(byID[idDownloadUpdate], .downloadUpdate)
+        XCTAssertEqual(byID[idConflict], .resolveConflict(winner: .remote))
+    }
+
+    func testSyncManifestHashingAndIncrementalFileDiff() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapManifestTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (mapURL, _) = try MapPackageStore.createNewMap(named: "Sync Assets", in: tempDir)
+        let fileA = tempDir.appendingPathComponent("a.txt")
+        let fileB = tempDir.appendingPathComponent("b.txt")
+        try Data("alpha".utf8).write(to: fileA)
+        try Data("beta".utf8).write(to: fileB)
+        let (relA, _) = try MapPackageStore.embedFile(from: fileA, in: mapURL)
+        let (relB, _) = try MapPackageStore.embedFile(from: fileB, in: mapURL)
+
+        // Create a backup file — must NOT appear in synced manifest files
+        _ = try MapPackageStore.createSnapshotBackup(of: mapURL, reason: "manual")
+
+        let localManifest = try MapSyncPlanner.buildManifest(for: mapURL, deviceID: "mac", deviceName: "MacBook")
+        XCTAssertEqual(localManifest.files.count, 2)
+        XCTAssertTrue(localManifest.files.contains(where: { $0.relativePath == relA }))
+        XCTAssertTrue(localManifest.files.contains(where: { $0.relativePath == relB }))
+        XCTAssertFalse(localManifest.files.contains(where: { $0.relativePath.hasPrefix("backups/") }))
+
+        // Suppose relA is unchanged, relB changed locally
+        let unchangedA = localManifest.files.first(where: { $0.relativePath == relA })!
+        let oldB = MapSyncFileEntry(relativePath: relB, sha256: "oldhash", size: 4, modifiedAt: Date())
+        let remoteManifest = MapSyncManifest(
+            mapID: localManifest.mapID,
+            title: localManifest.title,
+            syncRevision: 1,
+            modifiedAt: localManifest.modifiedAt,
+            deviceID: "ios",
+            deviceName: "iPhone",
+            mapJSONHash: localManifest.mapJSONHash,
+            files: [unchangedA, oldB]
+        )
+        let ledgerEntry = MapSyncLedgerEntry(
+            lastSyncedMapHash: localManifest.mapJSONHash,
+            lastSyncedRevision: 1,
+            fileHashes: [relA: unchangedA.sha256, relB: "oldhash"]
+        )
+        let diff = MapSyncPlanner.fileDiff(local: localManifest, remote: remoteManifest, ledger: ledgerEntry)
+        XCTAssertEqual(diff.toUpload, [relB])
+        XCTAssertTrue(diff.toDownload.isEmpty)
+    }
+
+    func testPilotPhoneDeepLinkURLConstruction() {
+        let emailURL = PilotPhoneDeepLink.emailURL(
+            account: "alice@example.com",
+            conversationKey: "conv-123",
+            subject: "Quarterly Report",
+            messageIDHeader: "<abc@example.com>"
+        )
+        XCTAssertNotNil(emailURL)
+        XCTAssertEqual(emailURL?.scheme, "pilotmail")
+        XCTAssertEqual(emailURL?.host, "open-email")
+        let comps = URLComponents(url: emailURL!, resolvingAgainstBaseURL: false)
+        XCTAssertEqual(comps?.queryItems?.first(where: { $0.name == "key" })?.value, "conv-123")
+        XCTAssertEqual(comps?.queryItems?.first(where: { $0.name == "messageID" })?.value, "<abc@example.com>")
+
+        let todoID = UUID()
+        let todoURL = PilotPhoneDeepLink.todoURL(id: todoID)
+        XCTAssertEqual(todoURL?.scheme, "pilotmail")
+        XCTAssertEqual(todoURL?.host, "open-todo")
+        XCTAssertTrue(todoURL?.absoluteString.contains(todoID.uuidString) == true)
+
+        XCTAssertEqual(PilotPhoneDeepLink.calendarURL()?.absoluteString, "pilotmail://open-calendar")
+    }
+
+    func testShareCaptureInboxIngestionIntoMap() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapShareTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (mapURL, map) = try MapPackageStore.createNewMap(named: "Inbox Map", in: tempDir)
+        let item = MapPackageStore.ShareCaptureItem(
+            title: "Check out SwiftUI #ios",
+            notes: "Shared from Safari",
+            linkURL: "https://developer.apple.com/xcode/swiftui/",
+            asTask: true,
+            targetMapID: map.id,
+            attachmentFileName: "snippet.txt",
+            attachmentBase64: Data("hello share".utf8).base64EncodedString(),
+            isImage: false
+        )
+        let queuedURL = try MapPackageStore.enqueueShareCapture(item, in: tempDir)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: queuedURL.path))
+
+        let modifiedIDs = MapPackageStore.ingestPendingShareCaptures(in: tempDir)
+        XCTAssertEqual(modifiedIDs, [map.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: queuedURL.path))
+
+        let reloaded = try MapPackageStore.load(from: mapURL)
+        let captured = reloaded.nodes.values.first(where: { $0.title == "Check out SwiftUI" })
+        XCTAssertNotNil(captured)
+        XCTAssertEqual(captured?.tags, ["#ios"])
+        XCTAssertEqual(captured?.notesMarkdown, "Shared from Safari")
+        XCTAssertNotNil(captured?.task)
+        XCTAssertEqual(captured?.links.count, 1)
+        XCTAssertEqual(captured?.attachments.count, 1)
+        XCTAssertEqual(captured?.attachments.first?.storageMode, .embedded)
+    }
 }

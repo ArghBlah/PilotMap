@@ -83,6 +83,7 @@ public enum OfficeCodecError: LocalizedError, Sendable {
     case zipFailed(String)
     case missingPart(String)
     case invalidXML(String)
+    case unsupportedPlatform
 
     public var errorDescription: String? {
         switch self {
@@ -90,6 +91,7 @@ public enum OfficeCodecError: LocalizedError, Sendable {
         case .zipFailed(let m): return "Could not repackage Office document: \(m)"
         case .missingPart(let p): return "Missing expected document part: \(p)"
         case .invalidXML(let m): return "Could not read document XML: \(m)"
+        case .unsupportedPlatform: return "Editing or creating Office files directly requires PilotMap on macOS."
         }
     }
 }
@@ -129,6 +131,7 @@ public enum OfficeDocumentCodec {
         return col > 0 ? (col, row) : nil
     }
 
+    #if os(macOS)
     // MARK: - ZIP Helpers
 
     private static func unzip(_ archiveURL: URL, to dirURL: URL) throws {
@@ -563,4 +566,21 @@ public enum OfficeDocumentCodec {
         }
         return refs
     }
+    #else
+    public static func loadDocx(from url: URL) throws -> DocxDocumentModel {
+        throw OfficeCodecError.unsupportedPlatform
+    }
+
+    public static func saveDocx(_ model: DocxDocumentModel, updating originalURL: URL, backupPackageURL: URL?) throws -> URL {
+        throw OfficeCodecError.unsupportedPlatform
+    }
+
+    public static func loadXlsx(from url: URL) throws -> XlsxWorkbookModel {
+        throw OfficeCodecError.unsupportedPlatform
+    }
+
+    public static func saveXlsx(_ model: XlsxWorkbookModel, updating originalURL: URL, backupPackageURL: URL?) throws -> URL {
+        throw OfficeCodecError.unsupportedPlatform
+    }
+    #endif
 }

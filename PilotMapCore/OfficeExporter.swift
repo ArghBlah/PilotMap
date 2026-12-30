@@ -424,6 +424,7 @@ public enum OfficeExporter {
     // MARK: - Zip Helper
 
     private static func zipDirectory(_ dir: URL, to destURL: URL) throws {
+        #if os(macOS)
         let fm = FileManager.default
         let tempZip = fm.temporaryDirectory.appendingPathComponent("pilotmap-export-\(UUID().uuidString).zip")
         defer { try? fm.removeItem(at: tempZip) }
@@ -444,5 +445,8 @@ public enum OfficeExporter {
             try fm.removeItem(at: destURL)
         }
         try fm.moveItem(at: tempZip, to: destURL)
+        #else
+        throw OfficeCodecError.unsupportedPlatform
+        #endif
     }
 }

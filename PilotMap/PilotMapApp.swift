@@ -46,6 +46,48 @@ final class PilotMapAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            NSApp.setActivationPolicy(.regular)
+            applyDockIcon()
+        }
+    }
+
+    @MainActor
+    private func applyDockIcon() {
+        guard let source = NSImage(named: "DockIcon") ?? NSImage(named: "AppIcon") else { return }
+        let canvasSize = NSSize(width: 512, height: 512)
+        let rendered = NSImage(size: canvasSize)
+        rendered.lockFocus()
+        defer { rendered.unlockFocus() }
+
+        let iconRect = NSRect(x: 50, y: 50, width: 412, height: 412)
+        let squirclePath = NSBezierPath(roundedRect: iconRect, xRadius: 92, yRadius: 92)
+
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+        shadow.shadowBlurRadius = 12
+        shadow.shadowOffset = NSSize(width: 0, height: -6)
+        shadow.set()
+        NSColor.black.setFill()
+        squirclePath.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGraphicsContext.saveGraphicsState()
+        squirclePath.addClip()
+        source.draw(
+            in: iconRect,
+            from: NSRect(origin: .zero, size: source.size),
+            operation: .sourceOver,
+            fraction: 1.0
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSApp.applicationIconImage = rendered
+        NSApp.dockTile.display()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
             library?.document.flushSaveNow()
@@ -71,7 +113,7 @@ struct PilotMapApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             ContentView(library: library)
                 .frame(minWidth: 880, minHeight: 540)
                 .onAppear { appDelegate.attach(library: library) }
@@ -109,6 +151,14 @@ struct PilotMapApp: App {
                     Button("Private / Sanitized Share Export…") { doc.showSanitizedExportSheet = true }
                         .keyboardShortcut("e", modifiers: [.command, .option])
                 }
+                Divider()
+                Button("Dropbox Sync & Backups…") { library.showSyncSheet = true }
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                Button("Sync Now") {
+                    Task { await library.syncWithDropboxNow() }
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option, .shift])
+                .disabled(!DropboxSyncEngine.shared.isConnected || DropboxSyncEngine.shared.isSyncing)
                 Divider()
                 Button("Reveal Library in Finder") { library.revealLibraryInFinder() }
             }

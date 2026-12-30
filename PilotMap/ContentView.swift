@@ -195,6 +195,22 @@ struct ContentView: View {
                     Label("Inspector", systemImage: "sidebar.right")
                 }
                 .help("Toggle Inspector Panel (⌥⌘I)")
+
+                Button {
+                    library.showSyncSheet = true
+                } label: {
+                    let sync = DropboxSyncEngine.shared
+                    Label(
+                        "Sync",
+                        systemImage: sync.isSyncing
+                            ? "arrow.triangle.2.circlepath.circle"
+                            : (sync.lastError != nil
+                               ? "exclamationmark.icloud"
+                               : (sync.isConnected && sync.isEnabled ? "checkmark.icloud" : "icloud"))
+                    )
+                }
+                .tint(DropboxSyncEngine.shared.lastError != nil ? .orange : (DropboxSyncEngine.shared.isConnected && DropboxSyncEngine.shared.isEnabled ? .blue : nil))
+                .help("Dropbox Sync & Snapshot Backups (⌥⌘S)")
             }
         }
         .navigationTitle(doc.map.title)
@@ -209,6 +225,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: Bindable(library).showQuickCaptureSheet) {
             QuickCapturePopoverView(library: library, isSheet: true)
+        }
+        .sheet(isPresented: Bindable(library).showSyncSheet) {
+            DropboxSyncSheet(library: library)
         }
         .sheet(isPresented: Bindable(doc).showGlobalSearch) { GlobalSearchSheet(controller: doc, library: library) }
         .sheet(item: Bindable(doc).pendingFileDrop) { drop in
@@ -539,11 +558,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "12"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "13"
     }
 
     private var saveDotColor: Color {

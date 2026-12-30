@@ -1881,6 +1881,9 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
     public var smartRules: [SmartRule]
     public var projectResources: [ProjectResource]
     public var projectSettings: ProjectSettings
+    public var syncRevision: Int?
+    public var lastEditedByDeviceID: String?
+    public var lastEditedByDeviceName: String?
 
     public init(
         schemaVersion: Int = MindMapData.currentSchemaVersion,
@@ -1900,7 +1903,10 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         background: CanvasBackground? = nil,
         smartRules: [SmartRule] = [],
         projectResources: [ProjectResource] = [],
-        projectSettings: ProjectSettings = ProjectSettings()
+        projectSettings: ProjectSettings = ProjectSettings(),
+        syncRevision: Int? = nil,
+        lastEditedByDeviceID: String? = nil,
+        lastEditedByDeviceName: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -1920,12 +1926,16 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         self.smartRules = smartRules
         self.projectResources = projectResources
         self.projectSettings = projectSettings
+        self.syncRevision = syncRevision
+        self.lastEditedByDeviceID = lastEditedByDeviceID
+        self.lastEditedByDeviceName = lastEditedByDeviceName
     }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, createdAt, modifiedAt, layout, themeID, customTheme
         case rootID, nodes, boundaries, relationships, floatingRootIDs, summaries, background
         case smartRules, projectResources, projectSettings
+        case syncRevision, lastEditedByDeviceID, lastEditedByDeviceName
     }
 
     public init(from decoder: Decoder) throws {
@@ -1960,6 +1970,9 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         smartRules = try c.decodeIfPresent([SmartRule].self, forKey: .smartRules) ?? []
         projectResources = try c.decodeIfPresent([ProjectResource].self, forKey: .projectResources) ?? []
         projectSettings = try c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings) ?? ProjectSettings()
+        syncRevision = try c.decodeIfPresent(Int.self, forKey: .syncRevision)
+        lastEditedByDeviceID = try c.decodeIfPresent(String.self, forKey: .lastEditedByDeviceID)
+        lastEditedByDeviceName = try c.decodeIfPresent(String.self, forKey: .lastEditedByDeviceName)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1987,6 +2000,9 @@ public struct MindMapData: Codable, Equatable, Identifiable, Sendable {
         try c.encode(smartRules, forKey: .smartRules)
         try c.encode(projectResources, forKey: .projectResources)
         try c.encode(projectSettings, forKey: .projectSettings)
+        try c.encodeIfPresent(syncRevision, forKey: .syncRevision)
+        try c.encodeIfPresent(lastEditedByDeviceID, forKey: .lastEditedByDeviceID)
+        try c.encodeIfPresent(lastEditedByDeviceName, forKey: .lastEditedByDeviceName)
     }
 
     // MARK: - Helpers
@@ -2214,13 +2230,15 @@ public struct MapPackageMeta: Codable, Equatable, Sendable {
     public var modifiedAt: Date
     public var nodeCount: Int
     public var layout: MapLayoutKind
+    public var syncRevision: Int?
 
-    public init(id: UUID, title: String, modifiedAt: Date, nodeCount: Int, layout: MapLayoutKind) {
+    public init(id: UUID, title: String, modifiedAt: Date, nodeCount: Int, layout: MapLayoutKind, syncRevision: Int? = nil) {
         self.id = id
         self.title = title
         self.modifiedAt = modifiedAt
         self.nodeCount = nodeCount
         self.layout = layout
+        self.syncRevision = syncRevision
     }
 
     public init(from map: MindMapData) {
@@ -2229,6 +2247,21 @@ public struct MapPackageMeta: Codable, Equatable, Sendable {
         self.modifiedAt = map.modifiedAt
         self.nodeCount = map.nodes.count
         self.layout = map.layout
+        self.syncRevision = map.syncRevision
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, modifiedAt, nodeCount, layout, syncRevision
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Untitled Map"
+        modifiedAt = try c.decodeIfPresent(Date.self, forKey: .modifiedAt) ?? Date()
+        nodeCount = try c.decodeIfPresent(Int.self, forKey: .nodeCount) ?? 1
+        layout = try c.decodeIfPresent(MapLayoutKind.self, forKey: .layout) ?? .radial
+        syncRevision = try c.decodeIfPresent(Int.self, forKey: .syncRevision)
     }
 }
 

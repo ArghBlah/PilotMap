@@ -24,6 +24,7 @@ final class LibraryManager {
     var lastError: String?
     var pendingEmailCapture: IncomingEmailCapturePayload?
     var showQuickCaptureSheet: Bool = false
+    var showSyncSheet: Bool = false
 
     let document = MapDocumentController()
 
@@ -48,6 +49,40 @@ final class LibraryManager {
         }
 
         bootstrap()
+        DropboxSyncEngine.shared.bind(
+            libraryURL: libraryURL,
+            activeMapID: { [weak self] in self?.document.map.id },
+            onLibraryChanged: { [weak self] in self?.reloadAfterSync() }
+        )
+        if DropboxSyncEngine.shared.isEnabled && DropboxSyncEngine.shared.isConnected {
+            Task { [weak self] in
+                await self?.syncWithDropboxNow()
+            }
+        }
+    }
+
+    func syncWithDropboxNow() async {
+        document.flushSaveNow()
+        await DropboxSyncEngine.shared.syncNow(
+            libraryURL: libraryURL,
+            activeMapID: document.map.id,
+            onLibraryChanged: { [weak self] in
+                self?.reloadAfterSync()
+            }
+        )
+    }
+
+    func reloadAfterSync() {
+        let previousActiveID = document.map.id
+        refresh()
+        if let entry = entries.first(where: { $0.meta.id == previousActiveID }) {
+            if let reloaded = try? MapPackageStore.load(from: entry.url) {
+                activeURL = entry.url
+                document.load(map: reloaded, from: entry.url)
+            }
+        } else if let first = entries.first {
+            openMap(at: first.url)
+        }
     }
 
     private func bootstrap() {
@@ -83,6 +118,7 @@ final class LibraryManager {
             entries.insert(LibraryMapEntry(url: url, meta: meta), at: 0)
         }
         entries.sort { $0.meta.modifiedAt > $1.meta.modifiedAt }
+        DropboxSyncEngine.shared.scheduleSyncSoon()
     }
 
     func createNewMap(title: String = "Untitled Map") {

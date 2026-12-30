@@ -1,14 +1,14 @@
 # PilotMap Development Roadmap
 
-**Target Platforms:** macOS (now) · iPhone (Phase L5)  
+**Target Platforms:** macOS & iPhone (all phases complete!)  
 **Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
 **GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
-**Current Version:** `v1.6.0` (Build `12`) — *Ready for testing*  
+**Current Version:** `v1.7.0` (Build `13`) — *Ready for testing*  
 **Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
 
 > **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
-> **Completed:** **74 / 81** (all 38 V1 features + Phases L1–L4).  
-> **Remaining:** **7** features in Phase L5.
+> **Completed:** **81 / 81** (all 38 V1 features + Phases L1–L5).  
+> **Remaining:** **0** features — all selected roadmap features complete!
 
 ---
 
@@ -129,7 +129,7 @@
 - `6.6` **Project Cost & Budget Tracking** — auto-calculated labor cost + fixed cost vs. actual spent & budget caps (per task and project-wide) with over-budget warnings and a breakdown table
 - `6.7` **Milestones** — toggle any task into a gold/green diamond milestone (`◆`) with 0-day duration across the Mind Map canvas, Gantt chart, and Map Index
 
-### ✅ `v1.6.0` — App Icon & Phase L4: Extended Capture, Previews & Exports *(Current)*
+### ✅ `v1.6.0` — App Icon & Phase L4: Extended Capture, Previews & Exports
 - **Custom macOS App Icon** — midnight-indigo compass-star hub with five glowing mind-map branches, packaged across all standard macOS icon sizes (`AppIcon.icns`)
 - `7.8` **Cached Offline Preview Snapshots** — automatically captures and saves offline preview snapshots for linked USB/network files inside each map's `previews/` folder (text/CSV snippets, thumbnails, PDF first pages, and images) with read-only **View Snapshot** when drives are disconnected and **Refresh Offline Snapshot** when online
 - `8.7` **"Send to PilotMap…" Action Inside PilotMail** — right-click any email in PilotMail's message list or thread view (or use the message action menu) to send it straight into PilotMap via `pilotmap://capture-email` and pick the target map & parent topic *(requires rebuilding PilotMail)*
@@ -139,18 +139,22 @@
 - `9.5` **Interactive HTML5 Map Export** — saves a self-contained single `.html` file with zoom/pan, Map/Outline toggle, live search, and a topic details drawer (no internet connection required)
 - `9.8` **Private / Sanitized Share Export** (`⌥⌘E`) — exports a clean copy of your map while leaving the original untouched, letting you strip emails, mail folders, attachments, calendar events, notes, properties, or costs, exclude tagged private branches, and redact email addresses and phone numbers
 
+### ✅ `v1.7.0` — Dock Icon Fix, Menu Bar Quit & Phase L5: Dropbox Sync & iPhone Companion App *(Current)*
+- **Dock Icon Fix** — explicitly renders the full-resolution `DockIcon` squircle icon onto the macOS Dock tile on launch so the PilotMap icon always appears sharply in both Finder and the Dock
+- **Menu Bar Quick Capture Quit Button** — added **Quit PilotMap** at the bottom of the menu bar popover (saves all work before quitting), plus reopening the main window cleanly when clicking **Open PilotMap**
+- `10.1` **Dropbox Sync for Map Folders & Embedded Files** (`⌥⌘S` / `⇧⌥⌘S`) — matching PilotMail's OAuth2 PKCE + App Folder setup (`pilotmap-dropbox://auth`), syncs maps, embedded files, emails, assets, and cached previews incrementally (only changed files transfer), with connected device tracking and a 1-click **Sync Now** toolbar button
+- `10.2` **iPhone App (`PilotMapMobile`) — View & Navigate Maps** — native iOS SwiftUI companion app sharing `PilotMapCore` with pinch-to-zoom/pan interactive Mind Map canvas (supporting all 11 layouts) and live-synced **Outline** mode
+- `10.3` **iPhone App — Edit Topics, Notes & Check Off To-Dos** — full topic editor (title, `#tag`/`@person` tags, Markdown notes with Edit/Preview, task status/progress/due date/milestone), add/delete subtopics, and a dedicated cross-map **To-Dos** tab
+- `10.4` **iPhone App — View Embedded Emails & Embedded Files** — sandboxed offline email reader (multi-message, JS disabled) and native Quick Look preview for embedded files and cached offline snapshots
+- `10.5` **iPhone App — Deep-Link to PilotPhone** — tap **PilotMail** inside embedded emails or Calendar button to jump directly into PilotPhone (`pilotmail://open-email`, `open-todo`, `open-calendar`) *(requires rebuilding PilotPhone)*
+- `10.6` **iPhone Share Sheet Extension (`PilotMapShareExtension`)** — share web links, text, images, or files straight from Safari or any iOS app into any PilotMap mind map
+- `10.7` **Conflict Safety & Automatic Snapshot Backups** — automatically saves timestamped `backups/snapshot-*.json` copies before sync updates, conflicts, and restores (with 1-click **Restore** & **Save Snapshot Now**); concurrent edits on two devices keep the newer copy AND preserve the other device's version as a separate `(Conflict from ...)` map so nothing is ever lost
+
 ---
 
-## Remaining Post-V1 Roadmap (7 Features)
+## Remaining Post-V1 Roadmap (0 Features)
 
-### ⏭️ Phase L5 — Dropbox Sync & iPhone Companion App *(Next Up)*
-- `10.1` Dropbox Sync for Map Folders & Embedded Files (matching PilotMail's sync)
-- `10.2` iPhone App — View & Navigate Maps (Canvas + Outline)
-- `10.3` iPhone App — Edit Topics, Notes & Check Off To-Dos
-- `10.4` iPhone App — View Embedded Emails & Embedded Files
-- `10.5` iPhone App — Deep-Link to PilotPhone
-- `10.6` iPhone Share Sheet Capture
-- `10.7` Conflict Safety & Automatic Snapshot Backups
+All 81 selected features across V1 and Phases L1–L5 are complete! Future enhancements can be added as needed based on real-world testing.
 
 ---
 

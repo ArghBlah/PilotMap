@@ -3,13 +3,13 @@ options:
   bundleIdPrefix: com.ErikSebellinRoss
   deploymentTarget:
     macOS: "15.0"
+    iOS: "18.0"
   createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: "MQ44N8J7VB"
     CODE_SIGN_STYLE: Automatic
-    MACOSX_DEPLOYMENT_TARGET: "15.0"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
 targets:
   PilotMapCore:
@@ -20,6 +20,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapCore
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
         GENERATE_INFOPLIST_FILE: "YES"
         DEFINES_MODULE: "YES"
         SKIP_INSTALL: "YES"
@@ -35,8 +36,8 @@ targets:
       path: PilotMap/Info.plist
       properties:
         CFBundleDisplayName: PilotMap
-        CFBundleShortVersionString: "1.6.0"
-        CFBundleVersion: "12"
+        CFBundleShortVersionString: "1.7.0"
+        CFBundleVersion: "13"
         LSApplicationCategoryType: public.app-category.productivity
         NSHighResolutionCapable: true
         NSPrincipalClass: NSApplication
@@ -44,6 +45,7 @@ targets:
           - CFBundleURLName: com.ErikSebellinRoss.pilotmap.url
             CFBundleURLSchemes:
               - pilotmap
+              - pilotmap-dropbox
         CFBundleDocumentTypes:
           - CFBundleTypeName: PilotMap Mind Map
             CFBundleTypeRole: Editor
@@ -67,6 +69,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMap
         PRODUCT_NAME: PilotMap
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: PilotMap/Info.plist
         ENABLE_APP_SANDBOX: "NO"
@@ -86,5 +89,64 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapTests
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
         GENERATE_INFOPLIST_FILE: "YES"
         LD_RUNPATH_SEARCH_PATHS: "@loader_path/../Frameworks @executable_path/../Frameworks"
+  PilotMapCoreiOS:
+    type: framework
+    platform: iOS
+    sources:
+      - path: PilotMapCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapCore
+        PRODUCT_NAME: PilotMapCore
+        PRODUCT_MODULE_NAME: PilotMapCore
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        GENERATE_INFOPLIST_FILE: "YES"
+        DEFINES_MODULE: "YES"
+        SKIP_INSTALL: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/Frameworks @loader_path/Frameworks"
+  PilotMapShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PilotMapShareExtension
+        excludes:
+          - Info.plist
+    dependencies:
+      - target: PilotMapCoreiOS
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapMobile.ShareExtension
+        PRODUCT_NAME: PilotMapShareExtension
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        INFOPLIST_FILE: PilotMapShareExtension/Info.plist
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        SKIP_INSTALL: "YES"
+  PilotMapMobile:
+    type: application
+    platform: iOS
+    sources:
+      - path: PilotMapMobile
+        excludes:
+          - Info.plist
+    dependencies:
+      - target: PilotMapCoreiOS
+        embed: true
+      - target: PilotMapShareExtension
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapMobile
+        PRODUCT_NAME: PilotMapMobile
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: PilotMapMobile/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_PREVIEWS: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+    scheme:
+      buildTargets:
+        - PilotMapMobile

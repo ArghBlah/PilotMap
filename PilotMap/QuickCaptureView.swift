@@ -8,6 +8,7 @@ struct QuickCapturePopoverView: View {
     @Bindable var library: LibraryManager
     let isSheet: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
 
     @State private var title: String = ""
     @State private var notes: String = ""
@@ -116,6 +117,9 @@ struct QuickCapturePopoverView: View {
 
             HStack {
                 Button("Open PilotMap") {
+                    if !NSApp.windows.contains(where: { $0.canBecomeMain && $0.isVisible }) {
+                        openWindow(id: "main")
+                    }
                     NSApp.activate(ignoringOtherApps: true)
                     if let win = NSApp.windows.first(where: { $0.canBecomeMain }) {
                         win.makeKeyAndOrderFront(nil)
@@ -131,6 +135,26 @@ struct QuickCapturePopoverView: View {
                 .controlSize(.small)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || activeMapURL == nil)
+            }
+
+            if !isSheet {
+                Divider()
+                HStack {
+                    Text("PilotMap v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.0")")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                    Button {
+                        library.document.flushSaveNow()
+                        NSApplication.shared.terminate(nil)
+                    } label: {
+                        Label("Quit PilotMap", systemImage: "power")
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Save your work and quit PilotMap completely")
+                }
             }
         }
         .padding(14)
