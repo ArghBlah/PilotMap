@@ -1792,4 +1792,65 @@ final class PilotMapCoreTests: XCTestCase {
         )
         XCTAssertEqual(clampedLow.scale, 0.25, accuracy: 1e-6)
     }
+
+    // MARK: - v1.7.2 Tests (Strikethrough Formatting & Task Auto-Sync Flag)
+
+    func testStrikethroughStylePersistenceSmartRulesAndExports() throws {
+        var style = TopicStyle()
+        XCTAssertTrue(style.isEmpty)
+        style.isStrikethrough = true
+        XCTAssertFalse(style.isEmpty)
+
+        // Round-trip encode/decode
+        let encoded = try JSONEncoder().encode(style)
+        let decoded = try JSONDecoder().decode(TopicStyle.self, from: encoded)
+        XCTAssertEqual(decoded.isStrikethrough, true)
+
+        // Legacy JSON without isStrikethrough decodes as nil
+        let legacyJSON = #"{"isBold":true,"isItalic":false}"#
+        let legacy = try JSONDecoder().decode(TopicStyle.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(legacy.isStrikethrough)
+        XCTAssertEqual(legacy.isBold, true)
+
+        // SmartRulesResult.effectiveNode merges isStrikethrough
+        var map = MindMapData.blank(title: "Strike Test")
+        let child = map.addChild(to: map.rootID, title: "Crossed Out")!
+        let ruleResult = SmartRulesResult(
+            styleOverrides: [child: TopicStyle(isStrikethrough: true)],
+            addedIcons: [:],
+            addedTags: [:],
+            matchedRuleIDsByNode: [:],
+            matchedNodeIDsByRule: [:]
+        )
+        let eff = ruleResult.effectiveNode(map.nodes[child]!)
+        XCTAssertEqual(eff.style?.isStrikethrough, true)
+        XCTAssertNil(map.nodes[child]?.style?.isStrikethrough)
+
+        // SVG & HTML5 export emit strikethrough
+        map.updateStyle(for: [child]) { $0.isStrikethrough = true }
+        let layout = LayoutEngine.computeLayout(for: map)
+        let theme = MapTheme.classic
+        let svg = SVGExporter.export(map: map, layout: layout, theme: theme)
+        XCTAssertTrue(svg.contains(#"text-decoration="line-through""#))
+
+        let html = HTML5Exporter.exportInteractiveHTML(map: map, layout: layout, theme: theme)
+        XCTAssertTrue(html.contains(#"text-decoration="line-through""#))
+        XCTAssertTrue(html.contains(#""isStrikethrough":true"#))
+    }
+
+    func testTaskInfoSyncWithPilotMailFlagCompatibility() throws {
+        // Round-trip true, false, and nil
+        for flag in [Bool?.some(true), Bool?.some(false), nil] {
+            let task = TaskInfo(isDone: false, progress: 25, syncWithPilotMail: flag)
+            let data = try JSONEncoder().encode(task)
+            let decoded = try JSONDecoder().decode(TaskInfo.self, from: data)
+            XCTAssertEqual(decoded.syncWithPilotMail, flag)
+        }
+
+        // Legacy TaskInfo JSON without syncWithPilotMail decodes cleanly as nil
+        let legacyJSON = #"{"isDone":false,"progress":50,"pilotMailTodoID":"abc-123"}"#
+        let legacy = try JSONDecoder().decode(TaskInfo.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(legacy.syncWithPilotMail)
+        XCTAssertEqual(legacy.pilotMailTodoID, "abc-123")
+    }
 }

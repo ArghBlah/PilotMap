@@ -614,11 +614,15 @@ final class MapCanvasRenderer {
             paragraph.alignment = (isRoot && cursorX == titleRowRect.minX) ? .center : .left
             paragraph.lineBreakMode = .byWordWrapping
 
-            let attrs: [NSAttributedString.Key: Any] = [
+            var attrs: [NSAttributedString.Key: Any] = [
                 .font: f,
                 .foregroundColor: textColor,
                 .paragraphStyle: paragraph
             ]
+            if node.style?.isStrikethrough == true {
+                attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                attrs[.strikethroughColor] = textColor
+            }
             let textW = max(10, titleRowRect.maxX - cursorX)
             let measured = (node.title as NSString).boundingRect(
                 with: CGSize(width: textW, height: titleRowRect.height + 20),

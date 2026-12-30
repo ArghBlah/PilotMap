@@ -180,7 +180,7 @@ struct OutlineView: View {
             } else {
                 Text(row.node.title)
                     .font(.system(size: row.depth == 0 ? 15 : 13, weight: row.depth == 0 ? .bold : (row.depth == 1 ? .semibold : .regular)))
-                    .strikethrough(row.node.task?.isDone == true)
+                    .strikethrough(row.node.task?.isDone == true || row.node.style?.isStrikethrough == true)
                     .foregroundStyle(row.node.task?.isDone == true ? .secondary : .primary)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)

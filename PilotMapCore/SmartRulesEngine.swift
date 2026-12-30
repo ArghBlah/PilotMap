@@ -47,6 +47,7 @@ public struct SmartRulesResult: Equatable, Sendable {
             if let v = ov.shape { merged.shape = v }
             if let v = ov.isBold { merged.isBold = v }
             if let v = ov.isItalic { merged.isItalic = v }
+            if let v = ov.isStrikethrough { merged.isStrikethrough = v }
             copy.style = merged
         }
         if let extraIcons {

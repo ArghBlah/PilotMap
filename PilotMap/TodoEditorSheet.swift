@@ -19,6 +19,7 @@ struct TodoEditorSheet: View {
     @State private var dueDate: Date = Date().addingTimeInterval(3600)
     @State private var progress: Double = 0
     @State private var isLinkedToPilotMail: Bool = false
+    @State private var isWaitingForPilotMail: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,8 +49,12 @@ struct TodoEditorSheet: View {
                         Label("Synced with PilotMail", systemImage: "arrow.triangle.2.circlepath")
                             .font(.caption2)
                             .foregroundStyle(.indigo)
+                    } else if isWaitingForPilotMail {
+                        Label("Waiting for PilotMail…", systemImage: "clock.arrow.circlepath")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
                     } else {
-                        Text("Topic task (not yet linked to PilotMail)")
+                        Text("Topic task (not linked to PilotMail)")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -60,6 +65,16 @@ struct TodoEditorSheet: View {
                         controller.openTodosInPilotMail()
                     } label: {
                         Label("Open in PilotMail", systemImage: "arrow.up.forward.app")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else {
+                    Button {
+                        controller.syncTaskWithPilotMailNow(nodeID: nodeID)
+                        isWaitingForPilotMail = true
+                    } label: {
+                        Label("Sync to PilotMail", systemImage: "arrow.triangle.2.circlepath")
                             .font(.caption)
                     }
                     .buttonStyle(.bordered)
@@ -167,6 +182,7 @@ struct TodoEditorSheet: View {
             }
             progress = Double(t.progress ?? (t.isDone ? 100 : 0))
             isLinkedToPilotMail = !(t.pilotMailTodoID?.isEmpty ?? true)
+            isWaitingForPilotMail = !isLinkedToPilotMail && (t.syncWithPilotMail == true)
         }
     }
 }

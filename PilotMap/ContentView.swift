@@ -247,7 +247,7 @@ struct ContentView: View {
             DocumentWorkbenchSheet(workbench: wb, packageURL: doc.packageURL)
         }
         .sheet(isPresented: Bindable(doc).showPilotMailPicker) {
-            PilotMailPickerSheet(controller: doc)
+            PilotMailPickerSheet(controller: doc, initialTab: doc.pilotMailPickerInitialTab)
         }
         .sheet(item: Bindable(doc).activeEmailReader) { reader in
             EmailReaderSheet(reader: reader, packageURL: doc.packageURL) {
@@ -558,11 +558,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.2"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "14"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "15"
     }
 
     private var saveDotColor: Color {

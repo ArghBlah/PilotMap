@@ -71,7 +71,7 @@ enum TopicTextMeasurer {
             return (p, res?.displayText ?? p.value)
         }
 
-        let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")"
+        let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.isStrikethrough.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")"
         let imgKey = node.image.map { "\($0.displayWidth.rounded())x\($0.displayHeight.rounded())-\($0.placement.rawValue)" } ?? ""
         let attKey = node.attachments.prefix(4).map { "\($0.resolvedWidth.rounded())x\($0.resolvedHeight.rounded())" }.joined(separator: ",")
         let folderKey = node.mailFolders.map { "\($0.resolvedIconSize.rounded()):\($0.name)" }.joined(separator: ",")

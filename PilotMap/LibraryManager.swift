@@ -342,7 +342,7 @@ final class LibraryManager {
                 doc.addWebLink(title: titleHint, urlString: linkURL, to: created)
             }
             if asTask {
-                doc.updateTask(TaskInfo(isDone: false, progress: 0), on: [created])
+                doc.updateTask(TaskInfo(isDone: false, progress: 0, syncWithPilotMail: true), on: [created])
             }
             return true
         }
@@ -360,7 +360,7 @@ final class LibraryManager {
                 map.addLink(TopicLink(title: host, urlString: linkURL, kind: .web), to: created)
             }
             if asTask {
-                map.setTask(TaskInfo(isDone: false, progress: 0), on: [created])
+                map.setTask(TaskInfo(isDone: false, progress: 0, syncWithPilotMail: true), on: [created])
             }
             try MapPackageStore.save(map, to: targetMapURL)
             updateEntryMeta(url: targetMapURL, meta: MapPackageMeta(from: map))

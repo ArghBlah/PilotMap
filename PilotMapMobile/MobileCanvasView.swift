@@ -115,11 +115,14 @@ struct MobileCanvasView: View {
                         )
 
                         // Title text
-                        let fontSize: CGFloat = isRoot ? 15 : (nl.depth == 1 ? 13.5 : 12.5)
-                        let weight: Font.Weight = isRoot ? .bold : (nl.depth == 1 ? .semibold : .regular)
-                        let text = Text(node.title)
+                        let fontSize = CGFloat(node.style?.fontSize ?? (isRoot ? 15 : (nl.depth == 1 ? 13.5 : 12.5)))
+                        let isBold = node.style?.isBold ?? (isRoot || nl.depth == 1)
+                        let weight: Font.Weight = isBold ? (isRoot ? .bold : .semibold) : .regular
+                        var text = Text(node.title)
                             .font(.system(size: fontSize, weight: weight))
                             .foregroundColor(colorFromHex(textHex))
+                        if node.style?.isItalic == true { text = text.italic() }
+                        if node.style?.isStrikethrough == true { text = text.strikethrough() }
                         ctx.draw(text, in: rect.insetBy(dx: 8, dy: 4))
 
                         // Badges (task / email / file count)

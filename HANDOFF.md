@@ -1,10 +1,10 @@
 # PilotMap Agent Handoff Guide
 
-*Last updated at the `v1.7.1` release point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
+*Last updated at the `v1.7.2` release point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
 
 ## Current Status
-- **Latest release:** `v1.7.1` (Build `14`), tag `v1.7.1` — **tested and approved**.
-- **Tests:** `49 / 49` PilotMap unit tests passing in `~1.10s` + `102 / 102` PilotMail core tests passing; zero compiler warnings in PilotMap (macOS & iOS device).
+- **Latest release:** `v1.7.2` (Build `15`), tag `v1.7.2` — **ready for testing**.
+- **Tests:** `51 / 51` PilotMap unit tests passing in `~1.11s` + `102 / 102` PilotMail core tests passing; zero Swift compiler warnings in PilotMap (macOS & iOS device).
 - **Progress:** All 38 V1 features + Phases L1–L5 complete (**81 / 81 selected features done — 100%** across macOS, iPhone, Dropbox Sync, and PilotMail/PilotPhone integration).
 - **PilotMail status:** Last updated in `v1.7.0` (`655e14c`). **No PilotMail or PilotPhone rebuild needed** at this pause point.
 
@@ -14,7 +14,7 @@
 - **PilotMap repo:** `/Users/eriksr/Documents/GitHub/PilotMap`
   - Remote: `https://github.com/ArghBlah/PilotMap.git` (private, GitHub user `ArghBlah`, branch `main`).
   - Packaged Release app: `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*.
-  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.5.0`, `v1.6.0`, `v1.7.0`, `v1.7.1`.
+  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.5.0`, `v1.6.0`, `v1.7.0`, `v1.7.1`, `v1.7.2`.
 - **PilotMail repo (companion email app):** `/Users/eriksr/Documents/PilotMail/PilotMailv2`
   - Uses Xcode 27 JSON project format (`PIlotMail.xcodeproj/project.xcproj`, not `.pbxproj`).
   - Remote: `https://github.com/ArghBlah/PilotMail.git` (committed & pushed at `655e14c`).
@@ -111,7 +111,7 @@
   - `PropertiesInspectorTab.swift`, `DropdownPicker.swift` (stable downward popover dropdowns replacing macOS `NSPopUpButton` inside `ScrollView`), `SmartRulesSheet.swift`, `PowerFilterView.swift`, `IconTagBoardView.swift` (Icon View & Tag View boards), `GanttChartView.swift`, `ProjectResourcesBudgetSheet.swift`, `MapIndexSidebarView.swift`, `QuickCaptureView.swift` (`QuickCapturePopoverView` & `IncomingEmailCaptureSheet`), `SanitizedExportSheet.swift`.
   - `InlineTopicEditorOverlay.swift` — SwiftUI inline editor (avoids AppKit `NSTextView` constraint crash on `Tab`).
   - `OutlineView.swift` (filter-aware with property indicators), `MiniMapView.swift`, `GlobalSearchSheet.swift`, `ThemeEditorSheet.swift` (includes `CanvasBackgroundEditorSection`), `TemplatePickerSheet.swift`, `DocumentWorkbenchSheet.swift`, `DocumentLinkResolver.swift`, `AttachmentThumbnailCache.swift`, `PilotMailBridgeClient.swift`, `PilotMailSheets.swift` (includes adaptive Dark Mode `TodoEditorSheet`), `AttachFilePromptSheet.swift`.
-- **`PilotMapTests/PilotMapCoreTests.swift`** — 49 XCTest unit tests covering all 11 layouts (zero overlaps + 600-node perf), persistence, backward compatibility, undo/redo, search, SVG, `.docx`/`.xlsx`, PilotMail snapshots, resizable metadata, floating/callout/summary/split/merge/balance/tags, mixed layouts, templates, canvas backgrounds, custom properties, parent roll-ups, formulas & cycle/div-zero errors, SmartRules, Power Filtering, task roll-ups & milestones, dependencies & auto-schedule, CPM critical path, resource workload & budget tracking, offline preview snapshots, Markdown/Plain Text/OPML/DOCX/PPTX/HTML5 exporters, private/sanitized share export, snapshot backups/restore/conflict copies, sync planner & manifest hashing, PilotPhone deep links, Share Sheet inbox ingestion, and pinch-to-zoom anchor math.
+- **`PilotMapTests/PilotMapCoreTests.swift`** — 51 XCTest unit tests covering all 11 layouts (zero overlaps + 600-node perf), persistence, backward compatibility, undo/redo, search, SVG, `.docx`/`.xlsx`, PilotMail snapshots, resizable metadata, floating/callout/summary/split/merge/balance/tags, mixed layouts, templates, canvas backgrounds, custom properties, parent roll-ups, formulas & cycle/div-zero errors, SmartRules, Power Filtering, task roll-ups & milestones, dependencies & auto-schedule, CPM critical path, resource workload & budget tracking, offline preview snapshots, Markdown/Plain Text/OPML/DOCX/PPTX/HTML5 exporters, private/sanitized share export, snapshot backups/restore/conflict copies, sync planner & manifest hashing, PilotPhone deep links, Share Sheet inbox ingestion, pinch-to-zoom anchor math, strikethrough formatting persistence/SmartRules/exports, and `TaskInfo.syncWithPilotMail` compatibility.
 
 ---
 

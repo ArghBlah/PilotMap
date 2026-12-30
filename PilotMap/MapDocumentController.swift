@@ -79,6 +79,11 @@ final class MapDocumentController {
     var pendingFileDrop: PendingFileDrop?
     var activeWorkbench: ActiveDocumentWorkbench?
     var showPilotMailPicker: Bool = false
+    var pilotMailPickerInitialTab: PilotMailPickerSheet.Tab = .emails
+    var syncingPilotMailNodeIDs: Set<UUID> = []
+    @ObservationIgnored private var pendingPilotMailPushNodeIDs: Set<UUID> = []
+    @ObservationIgnored private var pendingPilotMailPushTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var recentPilotMailPushDates: [UUID: Date] = [:]
     var activeEmailReader: ActiveEmailReader?
     var activeMailFolderBrowser: ActiveMailFolderBrowser?
     var activeTodoEditor: ActiveTodoEditor?
@@ -192,6 +197,11 @@ final class MapDocumentController {
         flushSaveNow()
         saveTask?.cancel()
         saveTask = nil
+        for task in pendingPilotMailPushTasks.values { task.cancel() }
+        pendingPilotMailPushTasks.removeAll()
+        syncingPilotMailNodeIDs.removeAll()
+        pendingPilotMailPushNodeIDs.removeAll()
+        recentPilotMailPushDates.removeAll()
         isDirty = false
         undoHistory.clear()
         map = newMap
@@ -521,10 +531,20 @@ final class MapDocumentController {
                 performMutation(actionName: "Edit Topic") { m in
                     if parsed.cleanTitle != existingTitle {
                         m.renameNode(id, to: parsed.cleanTitle)
+                        if var task = m.nodes[id]?.task,
+                           task.pilotMailTodoTitle == nil || task.pilotMailTodoTitle == existingTitle {
+                            task.pilotMailTodoTitle = parsed.cleanTitle
+                            m.nodes[id]?.task = task
+                        }
                     }
                     for tag in parsed.tags {
                         m.addTag(tag, to: [id])
                     }
+                }
+                if parsed.cleanTitle != existingTitle,
+                   let task = map.nodes[id]?.task,
+                   (task.pilotMailTodoID?.isEmpty == false) || task.syncWithPilotMail == true {
+                    schedulePushTaskToPilotMail(nodeID: id)
                 }
             }
         }
@@ -1007,6 +1027,10 @@ final class MapDocumentController {
             m.nodes[nodeID] = node
             m.modifiedAt = Date()
         }
+        if let task = map.nodes[nodeID]?.task,
+           (task.pilotMailTodoID?.isEmpty == false) || task.syncWithPilotMail == true {
+            schedulePushTaskToPilotMail(nodeID: nodeID)
+        }
     }
 
     func addScheduledTask(under parentID: UUID? = nil, title: String = "New Task") {
@@ -1093,10 +1117,27 @@ final class MapDocumentController {
         }
         let targets = selectedIDs.filter { $0 != map.rootID }
         guard !targets.isEmpty else { return }
+        var removedBackLinks: [(UUID, String)] = []
+        var visitedForCleanup = Set<UUID>()
+        for targetID in targets {
+            let subtree = [targetID] + map.allDescendants(of: targetID)
+            for id in subtree where visitedForCleanup.insert(id).inserted {
+                if let todoID = map.nodes[id]?.task?.pilotMailTodoID, !todoID.isEmpty {
+                    removedBackLinks.append((id, todoID))
+                }
+            }
+        }
         editingNodeID = nil
         var nextID: UUID?
         performMutation(actionName: targets.count == 1 ? "Delete Topic" : "Delete Topics") { m in
             nextID = m.deleteNodes(targets)
+        }
+        if !removedBackLinks.isEmpty {
+            Task {
+                for (id, todoID) in removedBackLinks {
+                    await PilotMailBridgeClient.shared.removeBackLink(kind: "todo", targetID: todoID, topicID: id.uuidString)
+                }
+            }
         }
         let sel = nextID ?? map.rootID
         selectedIDs = [sel]
@@ -1575,14 +1616,45 @@ final class MapDocumentController {
         }
     }
 
+    func openPilotMailPicker(tab: PilotMailPickerSheet.Tab = .emails) {
+        pilotMailPickerInitialTab = tab
+        showPilotMailPicker = true
+    }
+
     func updateTask(_ task: TaskInfo?, on ids: Set<UUID>? = nil, actionName: String = "Update Task") {
         let targets = ids ?? selectedIDs
         guard !targets.isEmpty else { return }
+        var removedBackLinks: [(UUID, String)] = []
+        if task == nil {
+            for id in targets {
+                if let todoID = map.nodes[id]?.task?.pilotMailTodoID, !todoID.isEmpty {
+                    removedBackLinks.append((id, todoID))
+                }
+            }
+        }
         performMutation(actionName: actionName) { m in
             m.setTask(task, on: targets)
         }
-        if let task, task.pilotMailTodoID != nil, let first = targets.first {
-            Task { await pushTaskToPilotMail(nodeID: first) }
+        if !removedBackLinks.isEmpty {
+            Task {
+                for (id, todoID) in removedBackLinks {
+                    await PilotMailBridgeClient.shared.removeBackLink(kind: "todo", targetID: todoID, topicID: id.uuidString)
+                }
+            }
+            return
+        }
+        if let task {
+            for id in targets {
+                if let todoID = task.pilotMailTodoID, !todoID.isEmpty {
+                    if actionName == "Toggle Completed" {
+                        Task { await pushTaskToPilotMail(nodeID: id) }
+                    } else {
+                        schedulePushTaskToPilotMail(nodeID: id)
+                    }
+                } else if task.syncWithPilotMail == true {
+                    Task { await syncOrCreatePilotMailTodo(for: id, reportErrors: false) }
+                }
+            }
         }
     }
 
@@ -1590,8 +1662,12 @@ final class MapDocumentController {
         performMutation(actionName: "Toggle Task") { m in
             m.toggleTaskDone(on: nodeID)
         }
-        if map.nodes[nodeID]?.task?.pilotMailTodoID != nil {
-            Task { await pushTaskToPilotMail(nodeID: nodeID) }
+        if let task = map.nodes[nodeID]?.task {
+            if let todoID = task.pilotMailTodoID, !todoID.isEmpty {
+                Task { await pushTaskToPilotMail(nodeID: nodeID) }
+            } else if task.syncWithPilotMail == true {
+                Task { await syncOrCreatePilotMailTodo(for: nodeID, reportErrors: false) }
+            }
         }
     }
 
@@ -1717,9 +1793,11 @@ final class MapDocumentController {
             var t = existingTask ?? TaskInfo(isDone: created.done, progress: created.done ? 100 : 0)
             t.pilotMailTodoID = created.id
             t.pilotMailTodoTitle = created.title
+            t.syncWithPilotMail = true
             t.notes = created.notes.isEmpty ? nil : created.notes
             t.isDone = created.done
             t.progress = created.done ? 100 : (t.progress ?? 0)
+            recentPilotMailPushDates[nodeID] = Date()
             performMutation(actionName: "Link PilotMail To-Do") { m in
                 m.setTask(t, on: [nodeID])
             }
@@ -1742,6 +1820,7 @@ final class MapDocumentController {
         var t = map.nodes[nodeID]?.task ?? TaskInfo()
         t.pilotMailTodoID = dto.id
         t.pilotMailTodoTitle = dto.title
+        t.syncWithPilotMail = true
         t.notes = dto.notes.isEmpty ? nil : dto.notes
         t.isDone = dto.done
         t.progress = dto.done ? 100 : (t.progress == 100 ? 0 : (t.progress ?? 0))
@@ -1780,6 +1859,8 @@ final class MapDocumentController {
         }
         if t.pilotMailTodoID != nil {
             Task { await pushTaskToPilotMail(nodeID: nodeID) }
+        } else if t.syncWithPilotMail == true {
+            Task { await syncOrCreatePilotMailTodo(for: nodeID, reportErrors: false) }
         }
     }
 
@@ -1807,7 +1888,7 @@ final class MapDocumentController {
     func unlinkPilotMailTodo(on nodeID: UUID) {
         guard var task = map.nodes[nodeID]?.task, let todoID = task.pilotMailTodoID else { return }
         task.pilotMailTodoID = nil
-        task.pilotMailTodoTitle = nil
+        task.syncWithPilotMail = false
         performMutation(actionName: "Unlink PilotMail To-Do") { m in
             m.setTask(task, on: [nodeID])
         }
@@ -1816,8 +1897,117 @@ final class MapDocumentController {
         }
     }
 
+    func syncTaskWithPilotMailNow(nodeID: UUID) {
+        guard let node = map.nodes[nodeID], var task = node.task else { return }
+        if task.syncWithPilotMail != true {
+            task.syncWithPilotMail = true
+            performMutation(actionName: "Enable PilotMail Sync") { m in
+                m.setTask(task, on: [nodeID])
+            }
+        }
+        Task { await syncOrCreatePilotMailTodo(for: nodeID, reportErrors: true) }
+    }
+
+    func cancelPendingPilotMailSync(on nodeID: UUID) {
+        guard var task = map.nodes[nodeID]?.task else { return }
+        task.syncWithPilotMail = false
+        pendingPilotMailPushTasks[nodeID]?.cancel()
+        pendingPilotMailPushTasks[nodeID] = nil
+        pendingPilotMailPushNodeIDs.remove(nodeID)
+        performMutation(actionName: "Stop PilotMail Sync") { m in
+            m.setTask(task, on: [nodeID])
+        }
+    }
+
+    private func schedulePushTaskToPilotMail(nodeID: UUID) {
+        pendingPilotMailPushTasks[nodeID]?.cancel()
+        pendingPilotMailPushTasks[nodeID] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingPilotMailPushTasks[nodeID] = nil
+            guard let task = self.map.nodes[nodeID]?.task else { return }
+            if let todoID = task.pilotMailTodoID, !todoID.isEmpty {
+                await self.pushTaskToPilotMail(nodeID: nodeID)
+            } else if task.syncWithPilotMail == true {
+                await self.syncOrCreatePilotMailTodo(for: nodeID, reportErrors: false)
+            }
+        }
+    }
+
+    func syncOrCreatePilotMailTodo(for nodeID: UUID, reportErrors: Bool) async {
+        guard let node = map.nodes[nodeID], let task = node.task else { return }
+        if let existingID = task.pilotMailTodoID, !existingID.isEmpty {
+            await pushTaskToPilotMail(nodeID: nodeID)
+            return
+        }
+        if syncingPilotMailNodeIDs.contains(nodeID) {
+            pendingPilotMailPushNodeIDs.insert(nodeID)
+            return
+        }
+        let expectedMapID = map.id
+        syncingPilotMailNodeIDs.insert(nodeID)
+        defer { syncingPilotMailNodeIDs.remove(nodeID) }
+
+        let trimmedHeadline = task.pilotMailTodoTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let initialTitle = trimmedHeadline.isEmpty ? node.title : trimmedHeadline
+        let initialNotes = task.notes ?? node.notesMarkdown ?? ""
+        let initialPriority = (task.priority == 1) ? 2 : (task.priority == 3 ? 0 : 1)
+        let initialDue = task.dueDate
+        let initialDone = task.isDone
+
+        do {
+            let created = try await PilotMailBridgeClient.shared.upsertTodo(
+                title: initialTitle,
+                notes: initialNotes,
+                priority: initialPriority,
+                dueDate: initialDue,
+                done: initialDone
+            )
+            guard map.id == expectedMapID, var currentNode = map.nodes[nodeID], var currentTask = currentNode.task else { return }
+            let localChangedInFlight =
+                (currentTask.pilotMailTodoTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? currentTask.pilotMailTodoTitle! : currentNode.title) != initialTitle ||
+                (currentTask.notes ?? currentNode.notesMarkdown ?? "") != initialNotes ||
+                ((currentTask.priority == 1) ? 2 : (currentTask.priority == 3 ? 0 : 1)) != initialPriority ||
+                currentTask.dueDate != initialDue ||
+                currentTask.isDone != initialDone
+
+            currentTask.pilotMailTodoID = created.id
+            currentTask.syncWithPilotMail = true
+            if currentTask.pilotMailTodoTitle == nil {
+                currentTask.pilotMailTodoTitle = created.title
+            }
+            currentNode.task = currentTask
+            map.nodes[nodeID] = currentNode
+            map.modifiedAt = Date()
+            recentPilotMailPushDates[nodeID] = Date()
+            recomputeLayout()
+            layoutVersion &+= 1
+            scheduleAutoSave()
+
+            await PilotMailBridgeClient.shared.registerBackLink(PilotMailBackLinkDTO(
+                kind: "todo",
+                targetID: created.id,
+                seriesKey: nil,
+                mapTitle: map.title,
+                topicID: nodeID.uuidString,
+                topicTitle: currentNode.title,
+                deepLinkURL: deepLinkURLString(for: nodeID)
+            ))
+
+            if pendingPilotMailPushNodeIDs.remove(nodeID) != nil || localChangedInFlight {
+                await pushTaskToPilotMail(nodeID: nodeID)
+            }
+        } catch {
+            pendingPilotMailPushNodeIDs.remove(nodeID)
+            if reportErrors {
+                onError?("Could not sync to-do to PilotMail. Make sure PilotMail is running.")
+            }
+        }
+    }
+
     func pushTaskToPilotMail(nodeID: UUID) async {
         guard let node = map.nodes[nodeID], let task = node.task, let todoID = task.pilotMailTodoID else { return }
+        recentPilotMailPushDates[nodeID] = Date()
         let priorityNum = (task.priority == 1) ? 2 : (task.priority == 3 ? 0 : 1)
         _ = try? await PilotMailBridgeClient.shared.upsertTodo(
             id: todoID,
@@ -1831,6 +2021,21 @@ final class MapDocumentController {
     }
 
     func syncLinkedTodosWithPilotMail() async {
+        let pendingNodeIDs = map.nodes.compactMap { id, node -> UUID? in
+            guard let task = node.task,
+                  task.syncWithPilotMail == true,
+                  (task.pilotMailTodoID?.isEmpty ?? true),
+                  !syncingPilotMailNodeIDs.contains(id) else { return nil }
+            return id
+        }
+        if !pendingNodeIDs.isEmpty {
+            let connected = await PilotMailBridgeClient.shared.checkStatus()
+            guard connected else { return }
+            for nodeID in pendingNodeIDs {
+                await syncOrCreatePilotMailTodo(for: nodeID, reportErrors: false)
+            }
+        }
+
         let linkedNodeIDs = map.nodes.compactMap { id, node -> (UUID, String)? in
             guard let tid = node.task?.pilotMailTodoID, !tid.isEmpty else { return nil }
             return (id, tid)
@@ -1842,6 +2047,12 @@ final class MapDocumentController {
         var updatedMap = map
         var changed = false
         for (nodeID, todoID) in linkedNodeIDs {
+            if syncingPilotMailNodeIDs.contains(nodeID) || pendingPilotMailPushTasks[nodeID] != nil {
+                continue
+            }
+            if let pushedAt = recentPilotMailPushDates[nodeID], Date().timeIntervalSince(pushedAt) < 1.5 {
+                continue
+            }
             guard let remote = byID[todoID], var node = updatedMap.nodes[nodeID], var task = node.task else { continue }
             let mappedPriority = (remote.priority == 2) ? 1 : (remote.priority == 0 ? 3 : 2)
             let remoteNotes: String? = remote.notes.isEmpty ? nil : remote.notes

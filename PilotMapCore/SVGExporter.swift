@@ -95,6 +95,7 @@ public enum SVGExporter {
             let fontSize = node.style?.fontSize ?? (isRoot ? 16.0 : (isMain ? 13.5 : 12.5))
             let fontWeight = (node.style?.isBold == true || isRoot) ? "700" : (isMain ? "600" : "400")
             let fontStyle = (node.style?.isItalic == true) ? #" font-style="italic""# : ""
+            let textDecoration = (node.style?.isStrikethrough == true) ? #" text-decoration="line-through""# : ""
 
             switch shape {
             case .diamond:
@@ -158,8 +159,8 @@ public enum SVGExporter {
             for (li, line) in lines.enumerated() {
                 let ly = startY + Double(li) * lineH
                 out.append(String(
-                    format: #"  <text x="%.1f" y="%.1f" text-anchor="middle" font-size="%.1f" font-weight="%@"%@ fill="%@">%@</text>"#,
-                    r.midX, ly, fontSize, fontWeight, fontStyle, escapeAttr(textColor), escapeText(line)
+                    format: #"  <text x="%.1f" y="%.1f" text-anchor="middle" font-size="%.1f" font-weight="%@"%@%@ fill="%@">%@</text>"#,
+                    r.midX, ly, fontSize, fontWeight, fontStyle, textDecoration, escapeAttr(textColor), escapeText(line)
                 ))
             }
 

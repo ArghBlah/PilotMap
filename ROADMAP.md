@@ -3,7 +3,7 @@
 **Target Platforms:** macOS & iPhone (all phases complete!)  
 **Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
 **GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
-**Current Version:** `v1.7.1` (Build `14`) — *Tested & approved*  
+**Current Version:** `v1.7.2` (Build `15`) — *Ready for testing*  
 **Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
 
 > **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
@@ -153,6 +153,10 @@
 ### ✅ `v1.7.1` — Dock Icon & iPhone Pinch-to-Zoom Fixes *(Tested & Approved)*
 - **Dock Icon Fix (macOS)** — removed the manual Dock tile override that turned transparent after launch so macOS displays PilotMap's crisp native `AppIcon` cleanly in both Finder and the Dock
 - `10.2` **iPhone Pinch-to-Zoom Fix** — switched `PilotMapMobile` canvas gestures to simultaneous UIKit pinch/pan/tap recognizers powered by `CanvasViewportMath.zoomAroundAnchor`, so pinching zooms right toward the spot between your fingers instead of pulling toward the center topic
+
+### ✅ `v1.7.2` — Automatic Task Sync to PilotMail & Strikethrough Font Option
+- **Auto-Sync New Tasks to PilotMail** — toggling **Task Fields** ON in the right-hand **Tasks** tab (or creating a Quick Capture task / iPhone task) now automatically creates and links a matching to-do inside PilotMail when PilotMail is open, keeps edits synced both ways (including title, notes, priority, deadline, completion, and deleting/turning off the task), and shows a **"Waiting for PilotMail"** status with a **Retry** button if PilotMail isn't running yet
+- **Strikethrough Font Formatting (`S`)** — added a Strikethrough button next to **B** and **I** under **Style → FONT**, rendered across the macOS canvas, PDF/PNG/SVG/HTML5 exports, Outline view, SmartRules, and the iPhone app (`PilotMapMobile`)
 
 ---
 

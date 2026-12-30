@@ -13,8 +13,13 @@ struct PilotMailPickerSheet: View {
         var id: String { rawValue }
     }
 
-    @State private var selectedTab: Tab = .emails
+    @State private var selectedTab: Tab
     @State private var bridge = PilotMailBridgeClient.shared
+
+    init(controller: MapDocumentController, initialTab: Tab = .emails) {
+        self.controller = controller
+        self._selectedTab = State(initialValue: initialTab)
+    }
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
 

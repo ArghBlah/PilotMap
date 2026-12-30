@@ -247,21 +247,34 @@ private struct StyleInspectorTab: View {
                             .font(.caption.monospacedDigit())
                     }
                     Spacer()
-                    Toggle(isOn: Binding(
-                        get: { style.isBold ?? (node.parentID == nil) },
-                        set: { b in controller.updateSelectedStyle(actionName: "Bold") { $0.isBold = b } }
-                    )) {
-                        Text("B").font(.system(size: 12, weight: .bold))
-                    }
-                    .toggleStyle(.button)
+                    HStack(spacing: 5) {
+                        Toggle(isOn: Binding(
+                            get: { style.isBold ?? (node.parentID == nil) },
+                            set: { b in controller.updateSelectedStyle(actionName: "Bold") { $0.isBold = b } }
+                        )) {
+                            Text("B").font(.system(size: 12, weight: .bold))
+                        }
+                        .toggleStyle(.button)
+                        .help("Bold")
 
-                    Toggle(isOn: Binding(
-                        get: { style.isItalic ?? false },
-                        set: { i in controller.updateSelectedStyle(actionName: "Italic") { $0.isItalic = i } }
-                    )) {
-                        Text("I").font(.system(size: 12).italic())
+                        Toggle(isOn: Binding(
+                            get: { style.isItalic ?? false },
+                            set: { i in controller.updateSelectedStyle(actionName: "Italic") { $0.isItalic = i } }
+                        )) {
+                            Text("I").font(.system(size: 12).italic())
+                        }
+                        .toggleStyle(.button)
+                        .help("Italic")
+
+                        Toggle(isOn: Binding(
+                            get: { style.isStrikethrough ?? false },
+                            set: { s in controller.updateSelectedStyle(actionName: "Strikethrough") { $0.isStrikethrough = s } }
+                        )) {
+                            Text("S").font(.system(size: 12)).strikethrough()
+                        }
+                        .toggleStyle(.button)
+                        .help("Strikethrough")
                     }
-                    .toggleStyle(.button)
                 }
             }
 
@@ -955,7 +968,11 @@ private struct TaskAndLinksInspectorTab: View {
                     Toggle("", isOn: Binding(
                         get: { node.task != nil },
                         set: { enabled in
-                            controller.updateTask(enabled ? TaskInfo(isDone: false, progress: 0) : nil, on: [node.id], actionName: enabled ? "Enable Task" : "Remove Task")
+                            if enabled {
+                                controller.updateTask(TaskInfo(isDone: false, progress: 0, syncWithPilotMail: true), on: [node.id], actionName: "Enable Task")
+                            } else {
+                                controller.removeTodo(from: node.id)
+                            }
                         }
                     ))
                     .labelsHidden()
@@ -1388,6 +1405,13 @@ private struct TaskAndLinksInspectorTab: View {
                             }
                             .controlSize(.small)
                             Button {
+                                controller.openTodosInPilotMail()
+                            } label: {
+                                Image(systemName: "arrow.up.forward.app")
+                            }
+                            .buttonStyle(.plain)
+                            .help("Open To-Dos in PilotMail")
+                            Button {
                                 controller.unlinkPilotMailTodo(on: node.id)
                             } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -1395,15 +1419,57 @@ private struct TaskAndLinksInspectorTab: View {
                             .buttonStyle(.plain)
                             .help("Unlink from PilotMail")
                         }
-                    } else {
-                        Button {
-                            controller.showPilotMailPicker = true
-                        } label: {
-                            Label("Sync with PilotMail To-Do…", systemImage: "arrow.triangle.2.circlepath")
+                    } else if controller.syncingPilotMailNodeIDs.contains(node.id) {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Syncing with PilotMail…")
                                 .font(.caption)
-                                .frame(maxWidth: .infinity)
+                                .foregroundStyle(.secondary)
+                            Spacer()
                         }
-                        .buttonStyle(.bordered)
+                    } else if task.syncWithPilotMail == true {
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .foregroundStyle(.orange)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Waiting for PilotMail").font(.caption.weight(.semibold))
+                                Text("Will sync automatically when PilotMail is open")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            Button("Retry") {
+                                controller.syncTaskWithPilotMailNow(nodeID: node.id)
+                            }
+                            .controlSize(.small)
+                            Button {
+                                controller.cancelPendingPilotMailSync(on: node.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Stop syncing this task to PilotMail")
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            Button {
+                                controller.syncTaskWithPilotMailNow(nodeID: node.id)
+                            } label: {
+                                Label("Sync to PilotMail", systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.caption)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button {
+                                controller.openPilotMailPicker(tab: .todos)
+                            } label: {
+                                Text("Link Existing…")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                 }
             }
@@ -1416,7 +1482,7 @@ private struct TaskAndLinksInspectorTab: View {
                     Text("CALENDAR EVENTS").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                     Spacer()
                     Button("+ Link") {
-                        controller.showPilotMailPicker = true
+                        controller.openPilotMailPicker(tab: .calendar)
                     }
                     .font(.caption2)
                     .buttonStyle(.borderless)

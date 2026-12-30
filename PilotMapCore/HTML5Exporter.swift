@@ -11,6 +11,7 @@ public enum HTML5Exporter {
         let links: [[String]]
         let task: String?
         let isDone: Bool
+        let isStrikethrough: Bool
         let cost: String?
     }
 
@@ -60,6 +61,7 @@ public enum HTML5Exporter {
                 links: links,
                 task: taskText,
                 isDone: n.task?.isDone ?? false,
+                isStrikethrough: n.style?.isStrikethrough == true,
                 cost: costStr
             ))
             for cid in n.childIDs {
@@ -170,6 +172,7 @@ public enum HTML5Exporter {
             d.style.paddingLeft = (10 + t.depth * 20) + 'px';
             d.style.fontWeight = t.depth <= 1 ? '600' : '400';
             d.textContent = (t.task ? (t.isDone ? '✓ ' : '○ ') : '') + t.title;
+            if (t.isDone || t.isStrikethrough) d.style.textDecoration = 'line-through';
             d.onclick = () => showDetails(t);
             outlineEl.appendChild(d);
           });

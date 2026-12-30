@@ -356,6 +356,7 @@ public struct TopicStyle: Codable, Equatable, Sendable {
     public var fontFamily: TopicFontFamily?
     public var isBold: Bool?
     public var isItalic: Bool?
+    public var isStrikethrough: Bool?
     public var branchColorIndex: Int?
     public var branchColorHex: String?
     public var branchLineStyle: BranchLineStyle?
@@ -371,6 +372,7 @@ public struct TopicStyle: Codable, Equatable, Sendable {
         fontFamily: TopicFontFamily? = nil,
         isBold: Bool? = nil,
         isItalic: Bool? = nil,
+        isStrikethrough: Bool? = nil,
         branchColorIndex: Int? = nil,
         branchColorHex: String? = nil,
         branchLineStyle: BranchLineStyle? = nil,
@@ -385,6 +387,7 @@ public struct TopicStyle: Codable, Equatable, Sendable {
         self.fontFamily = fontFamily
         self.isBold = isBold
         self.isItalic = isItalic
+        self.isStrikethrough = isStrikethrough
         self.branchColorIndex = branchColorIndex
         self.branchColorHex = branchColorHex
         self.branchLineStyle = branchLineStyle
@@ -393,7 +396,7 @@ public struct TopicStyle: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case fillHex, strokeHex, textHex, borderWidth, shape, fontSize, fontFamily
-        case isBold, isItalic, branchColorIndex, branchColorHex, branchLineStyle, branchDashed
+        case isBold, isItalic, isStrikethrough, branchColorIndex, branchColorHex, branchLineStyle, branchDashed
     }
 
     public init(from decoder: Decoder) throws {
@@ -411,6 +414,7 @@ public struct TopicStyle: Codable, Equatable, Sendable {
         fontFamily = try c.decodeIfPresent(TopicFontFamily.self, forKey: .fontFamily)
         isBold = try c.decodeIfPresent(Bool.self, forKey: .isBold)
         isItalic = try c.decodeIfPresent(Bool.self, forKey: .isItalic)
+        isStrikethrough = try c.decodeIfPresent(Bool.self, forKey: .isStrikethrough)
         branchColorIndex = try c.decodeIfPresent(Int.self, forKey: .branchColorIndex)
         branchColorHex = try c.decodeIfPresent(String.self, forKey: .branchColorHex)
         branchLineStyle = try c.decodeIfPresent(BranchLineStyle.self, forKey: .branchLineStyle)
@@ -420,7 +424,7 @@ public struct TopicStyle: Codable, Equatable, Sendable {
     public var isEmpty: Bool {
         fillHex == nil && strokeHex == nil && textHex == nil && borderWidth == nil &&
         shape == nil && fontSize == nil && fontFamily == nil && isBold == nil &&
-        isItalic == nil && branchColorIndex == nil && branchColorHex == nil &&
+        isItalic == nil && isStrikethrough == nil && branchColorIndex == nil && branchColorHex == nil &&
         branchLineStyle == nil && branchDashed == nil
     }
 }
@@ -809,6 +813,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
     public var dueDate: Date?
     public var pilotMailTodoID: String?
     public var pilotMailTodoTitle: String?
+    public var syncWithPilotMail: Bool?
     public var notes: String?
     // Phase L3 fields (all defaulted for backward compatibility)
     public var isMilestone: Bool
@@ -828,6 +833,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         dueDate: Date? = nil,
         pilotMailTodoID: String? = nil,
         pilotMailTodoTitle: String? = nil,
+        syncWithPilotMail: Bool? = nil,
         notes: String? = nil,
         isMilestone: Bool = false,
         durationDays: Double? = nil,
@@ -845,6 +851,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         self.dueDate = dueDate
         self.pilotMailTodoID = pilotMailTodoID
         self.pilotMailTodoTitle = pilotMailTodoTitle
+        self.syncWithPilotMail = syncWithPilotMail
         self.notes = notes
         self.isMilestone = isMilestone
         self.durationDays = durationDays
@@ -857,7 +864,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case isDone, priority, progress, startDate, dueDate, pilotMailTodoID, pilotMailTodoTitle, notes
+        case isDone, priority, progress, startDate, dueDate, pilotMailTodoID, pilotMailTodoTitle, syncWithPilotMail, notes
         case isMilestone, durationDays, effortHours, assignees, dependencies, fixedCost, budget, actualCost
     }
 
@@ -870,6 +877,7 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         dueDate = try c.decodeIfPresent(Date.self, forKey: .dueDate)
         pilotMailTodoID = try c.decodeIfPresent(String.self, forKey: .pilotMailTodoID)
         pilotMailTodoTitle = try c.decodeIfPresent(String.self, forKey: .pilotMailTodoTitle)
+        syncWithPilotMail = try c.decodeIfPresent(Bool.self, forKey: .syncWithPilotMail)
         notes = try c.decodeIfPresent(String.self, forKey: .notes)
         isMilestone = try c.decodeIfPresent(Bool.self, forKey: .isMilestone) ?? false
         durationDays = try c.decodeIfPresent(Double.self, forKey: .durationDays)

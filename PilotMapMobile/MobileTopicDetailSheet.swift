@@ -224,7 +224,7 @@ struct MobileTopicDetailSheet: View {
             n.notesMarkdown = notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes
             n.tags = parsedTags
             if isTask {
-                var t = n.task ?? TaskInfo()
+                var t = n.task ?? TaskInfo(syncWithPilotMail: true)
                 t.isDone = isDone
                 t.isMilestone = isMilestone
                 t.progress = isDone ? 100 : Int(progress.rounded())

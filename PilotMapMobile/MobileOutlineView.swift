@@ -78,7 +78,7 @@ struct MobileOutlineView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.node.title)
                                 .font(row.depth == 0 ? .headline : .body)
-                                .strikethrough(row.node.task?.isDone == true)
+                                .strikethrough(row.node.task?.isDone == true || row.node.style?.isStrikethrough == true)
                                 .foregroundStyle(row.node.task?.isDone == true ? .secondary : .primary)
                             if hasMeta(row.node) {
                                 HStack(spacing: 8) {
