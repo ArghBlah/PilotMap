@@ -1,0 +1,773 @@
+import SwiftUI
+import AppKit
+import PilotMapCore
+
+struct InspectorView: View {
+    @Bindable var controller: MapDocumentController
+    @Bindable var library: LibraryManager
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let rel = controller.selectedRelationship {
+                relationshipEditor(rel)
+            } else if let node = controller.primaryNode {
+                Picker("Inspector", selection: $controller.inspectorTab) {
+                    ForEach(InspectorTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+
+                Divider()
+
+                switch controller.inspectorTab {
+                case .style:
+                    ScrollView {
+                        StyleInspectorTab(controller: controller, node: node)
+                            .padding(12)
+                    }
+                case .notes:
+                    NotesInspectorTab(controller: controller, node: node)
+                case .task:
+                    ScrollView {
+                        TaskAndLinksInspectorTab(controller: controller, library: library, node: node)
+                            .padding(12)
+                    }
+                }
+            } else {
+                ContentUnavailableView("No Topic Selected", systemImage: "cursorarrow.click", description: Text("Select a topic or relationship arrow to edit its properties."))
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // MARK: - Relationship Editor
+
+    @ViewBuilder
+    private func relationshipEditor(_ rel: MapRelationship) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Relationship", systemImage: "arrow.triangle.swap")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    controller.selectedRelationshipID = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Label").font(.caption).foregroundStyle(.secondary)
+                TextField(
+                    "Optional label",
+                    text: Binding(
+                        get: { rel.label ?? "" },
+                        set: { controller.updateRelationship(rel.id, label: $0, colorHex: rel.colorHex, isDashed: rel.isDashed, arrowStyle: rel.arrowStyle) }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Arrows").font(.caption).foregroundStyle(.secondary)
+                Picker("Arrows", selection: Binding(
+                    get: { rel.arrowStyle },
+                    set: { controller.updateRelationship(rel.id, label: rel.label, colorHex: rel.colorHex, isDashed: rel.isDashed, arrowStyle: $0) }
+                )) {
+                    ForEach(RelationshipArrowStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            Toggle("Dashed Line", isOn: Binding(
+                get: { rel.isDashed },
+                set: { controller.updateRelationship(rel.id, label: rel.label, colorHex: rel.colorHex, isDashed: $0, arrowStyle: rel.arrowStyle) }
+            ))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Color").font(.caption).foregroundStyle(.secondary)
+                swatchRow(selectedHex: rel.colorHex ?? "#E05752") { hex in
+                    controller.updateRelationship(rel.id, label: rel.label, colorHex: hex, isDashed: rel.isDashed, arrowStyle: rel.arrowStyle)
+                }
+            }
+
+            Spacer()
+
+            Button(role: .destructive) {
+                controller.deleteRelationship(rel.id)
+            } label: {
+                Label("Delete Relationship", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(14)
+    }
+}
+
+// MARK: - Style Tab
+
+private struct StyleInspectorTab: View {
+    @Bindable var controller: MapDocumentController
+    let node: TopicNode
+
+    private var style: TopicStyle { node.style ?? TopicStyle() }
+    private var boundary: MapBoundary? { controller.map.boundary(for: node.id) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Format Painter quick bar
+            HStack(spacing: 6) {
+                Button {
+                    controller.toggleFormatPainter()
+                } label: {
+                    Label(controller.isFormatPainterActive ? "Cancel Painter" : "Format Painter", systemImage: "paintbrush.pointed")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .tint(controller.isFormatPainterActive ? .accentColor : nil)
+
+                Spacer()
+
+                Button("Reset") {
+                    controller.resetSelectedStyle()
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+                .disabled(node.style == nil)
+            }
+
+            // Shape
+            section("Topic Shape") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 6)], spacing: 6) {
+                    ForEach(TopicShape.allCases) { shape in
+                        let active = style.shape == shape
+                        Button {
+                            controller.updateSelectedStyle(actionName: "Change Shape") { $0.shape = shape }
+                        } label: {
+                            Text(shape.displayName)
+                                .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                                .background(active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(active ? Color.accentColor : Color.clear, lineWidth: 1.2))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            // Colors
+            section("Colors") {
+                HStack(spacing: 12) {
+                    colorPickerItem("Fill", hex: style.fillHex, fallback: node.parentID == nil ? controller.activeTheme.rootFillHex : controller.activeTheme.nodeFillHex) { hex in
+                        controller.updateSelectedStyle(actionName: "Change Fill") { $0.fillHex = hex }
+                    }
+                    colorPickerItem("Border", hex: style.strokeHex, fallback: controller.activeTheme.nodeBorderHex) { hex in
+                        controller.updateSelectedStyle(actionName: "Change Border") { $0.strokeHex = hex }
+                    }
+                    colorPickerItem("Text", hex: style.textHex, fallback: node.parentID == nil ? controller.activeTheme.rootTextHex : controller.activeTheme.nodeTextHex) { hex in
+                        controller.updateSelectedStyle(actionName: "Change Text Color") { $0.textHex = hex }
+                    }
+                }
+                HStack {
+                    Text("Border Width").font(.caption).foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(
+                            get: { style.borderWidth ?? 1.2 },
+                            set: { v in controller.updateSelectedStyle(actionName: "Border Width") { $0.borderWidth = v } }
+                        ),
+                        in: 0...5,
+                        step: 0.5
+                    )
+                    Text(String(format: "%.1f", style.borderWidth ?? 1.2))
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 24)
+                }
+            }
+
+            // Font
+            section("Font") {
+                Picker("Family", selection: Binding(
+                    get: { style.fontFamily ?? .system },
+                    set: { f in controller.updateSelectedStyle(actionName: "Change Font") { $0.fontFamily = f } }
+                )) {
+                    ForEach(TopicFontFamily.allCases) { fam in
+                        Text(fam.displayName).tag(fam)
+                    }
+                }
+                .labelsHidden()
+
+                HStack {
+                    Stepper(
+                        value: Binding(
+                            get: { style.fontSize ?? (node.parentID == nil ? 16 : 13) },
+                            set: { sz in controller.updateSelectedStyle(actionName: "Font Size") { $0.fontSize = sz } }
+                        ),
+                        in: 10...28,
+                        step: 1
+                    ) {
+                        Text("\(Int(style.fontSize ?? (node.parentID == nil ? 16 : 13))) pt")
+                            .font(.caption.monospacedDigit())
+                    }
+                    Spacer()
+                    Toggle(isOn: Binding(
+                        get: { style.isBold ?? (node.parentID == nil) },
+                        set: { b in controller.updateSelectedStyle(actionName: "Bold") { $0.isBold = b } }
+                    )) {
+                        Text("B").font(.system(size: 12, weight: .bold))
+                    }
+                    .toggleStyle(.button)
+
+                    Toggle(isOn: Binding(
+                        get: { style.isItalic ?? false },
+                        set: { i in controller.updateSelectedStyle(actionName: "Italic") { $0.isItalic = i } }
+                    )) {
+                        Text("I").font(.system(size: 12).italic())
+                    }
+                    .toggleStyle(.button)
+                }
+            }
+
+            // Branch line
+            if node.parentID != nil {
+                section("Branch Line") {
+                    Picker("Style", selection: Binding(
+                        get: { style.branchLineStyle ?? controller.activeTheme.defaultBranchStyle },
+                        set: { ls in controller.updateSelectedStyle(actionName: "Branch Style") { $0.branchLineStyle = ls } }
+                    )) {
+                        ForEach(BranchLineStyle.allCases) { ls in
+                            Text(ls.displayName).tag(ls)
+                        }
+                    }
+                    .labelsHidden()
+
+                    HStack {
+                        Toggle("Dashed", isOn: Binding(
+                            get: { style.branchDashed ?? false },
+                            set: { d in controller.updateSelectedStyle(actionName: "Dashed Branch") { $0.branchDashed = d } }
+                        ))
+                        Spacer()
+                        ColorPicker("", selection: Binding(
+                            get: { Color(hex: style.branchColorHex ?? controller.map.effectiveBranchHex(of: node.id, theme: controller.activeTheme)) },
+                            set: { c in controller.updateSelectedStyle(actionName: "Branch Color") { $0.branchColorHex = c.toHexString() } }
+                        ))
+                        .labelsHidden()
+                    }
+                }
+            }
+
+            // Boundary
+            section("Boundary") {
+                Toggle("Show Boundary Around Branch", isOn: Binding(
+                    get: { boundary != nil },
+                    set: { enabled in
+                        if enabled && boundary == nil {
+                            controller.toggleBoundaryOnSelected()
+                        } else if !enabled, let b = boundary {
+                            controller.removeBoundary(b.id)
+                        }
+                    }
+                ))
+                if let b = boundary {
+                    TextField(
+                        "Boundary label",
+                        text: Binding(
+                            get: { b.label ?? "" },
+                            set: { controller.updateBoundary(b.id, label: $0, colorHex: b.colorHex, shape: b.shape) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+
+                    Picker("Shape", selection: Binding(
+                        get: { b.shape },
+                        set: { controller.updateBoundary(b.id, label: b.label, colorHex: b.colorHex, shape: $0) }
+                    )) {
+                        ForEach(BoundaryShape.allCases) { s in
+                            Text(s.displayName).tag(s)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    swatchRow(selectedHex: b.colorHex ?? controller.map.effectiveBranchHex(of: node.id, theme: controller.activeTheme)) { hex in
+                        controller.updateBoundary(b.id, label: b.label, colorHex: hex, shape: b.shape)
+                    }
+                }
+            }
+
+            // Icons & Markers
+            section("Icons & Markers") {
+                if !node.icons.isEmpty {
+                    HStack {
+                        Spacer()
+                        Button("Clear Markers") {
+                            controller.clearIconsOnSelected()
+                        }
+                        .font(.caption)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 6) {
+                    ForEach(TopicIconCatalog.all) { icon in
+                        let active = node.icons.contains(icon.id)
+                        Button {
+                            controller.toggleIconOnSelected(icon.id)
+                        } label: {
+                            Image(systemName: icon.symbolName)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color(hex: icon.tintHex))
+                                .frame(width: 34, height: 28)
+                                .background(active ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(active ? Color.accentColor : Color.clear, lineWidth: 1.2))
+                        }
+                        .buttonStyle(.plain)
+                        .help(icon.label)
+                    }
+                }
+            }
+
+            // Embedded Image
+            section("Embedded Image") {
+                if let img = node.image {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Width").font(.caption).foregroundStyle(.secondary)
+                            Slider(
+                                value: Binding(
+                                    get: { img.displayWidth },
+                                    set: { w in
+                                        var copy = img
+                                        copy.displayWidth = w
+                                        controller.updateImage(copy, on: node.id)
+                                    }
+                                ),
+                                in: 60...300
+                            )
+                            Text("\(Int(img.displayWidth))")
+                                .font(.caption.monospacedDigit())
+                                .frame(width: 28)
+                        }
+                        Picker("Placement", selection: Binding(
+                            get: { img.placement },
+                            set: { p in
+                                var copy = img
+                                copy.placement = p
+                                controller.updateImage(copy, on: node.id)
+                            }
+                        )) {
+                            ForEach(ImagePlacement.allCases) { p in
+                                Text(p.displayName).tag(p)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Button(role: .destructive) {
+                            controller.updateImage(nil, on: node.id)
+                        } label: {
+                            Label("Remove Image", systemImage: "trash")
+                                .font(.caption)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Button {
+                            controller.attachImagePanel(to: node.id)
+                        } label: {
+                            Label("Add Image…", systemImage: "photo")
+                                .font(.caption)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            if let img = NSImage(pasteboard: .general) {
+                                controller.attachImage(nsImage: img, to: node.id)
+                            }
+                        } label: {
+                            Text("Paste")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+            content()
+        }
+    }
+
+    private func colorPickerItem(_ label: String, hex: String?, fallback: String, onChange: @escaping (String) -> Void) -> some View {
+        VStack(spacing: 4) {
+            ColorPicker("", selection: Binding(
+                get: { Color(hex: hex ?? fallback) },
+                set: { onChange($0.toHexString()) }
+            ))
+            .labelsHidden()
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Notes Tab (Rich Markdown Editor + Preview)
+
+private struct NotesInspectorTab: View {
+    @Bindable var controller: MapDocumentController
+    let node: TopicNode
+    @State private var draft: String = ""
+    @State private var isPreview: Bool = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Toolbar
+            HStack(spacing: 6) {
+                Button { insert("**", "**") } label: { Text("B").font(.system(size: 12, weight: .bold)) }
+                    .buttonStyle(.borderless).help("Bold")
+                Button { insert("*", "*") } label: { Text("I").font(.system(size: 12).italic()) }
+                    .buttonStyle(.borderless).help("Italic")
+                Button { insertLinePrefix("## ") } label: { Text("H").font(.system(size: 12, weight: .semibold)) }
+                    .buttonStyle(.borderless).help("Heading")
+                Button { insertLinePrefix("- ") } label: { Image(systemName: "list.bullet") }
+                    .buttonStyle(.borderless).help("Bullet List")
+                Button { insertLinePrefix("- [ ] ") } label: { Image(systemName: "checklist") }
+                    .buttonStyle(.borderless).help("Checklist")
+                Button { insert("`", "`") } label: { Image(systemName: "chevron.left.forwardslash.chevron.right") }
+                    .buttonStyle(.borderless).help("Code")
+                Spacer()
+                Button(isPreview ? "Edit" : "Preview") {
+                    isPreview.toggle()
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+
+            Divider()
+
+            if isPreview {
+                ScrollView {
+                    if let attributed = try? AttributedString(markdown: draft, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+                        Text(attributed)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .textSelection(.enabled)
+                    } else {
+                        Text(draft.isEmpty ? "No notes yet." : draft)
+                            .foregroundStyle(draft.isEmpty ? .secondary : .primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .textSelection(.enabled)
+                    }
+                }
+            } else {
+                TextEditor(text: $draft)
+                    .font(.system(size: 13))
+                    .padding(6)
+                    .onChange(of: draft) { _, newValue in
+                        controller.updateNotes(for: node.id, markdown: newValue)
+                    }
+            }
+        }
+        .onAppear { draft = node.notesMarkdown ?? "" }
+        .onChange(of: node.id) { _, _ in
+            draft = node.notesMarkdown ?? ""
+        }
+    }
+
+    private func insert(_ prefix: String, _ suffix: String) {
+        draft += "\(prefix)text\(suffix)"
+        controller.updateNotes(for: node.id, markdown: draft)
+    }
+
+    private func insertLinePrefix(_ prefix: String) {
+        if !draft.isEmpty && !draft.hasSuffix("\n") {
+            draft += "\n"
+        }
+        draft += prefix
+        controller.updateNotes(for: node.id, markdown: draft)
+    }
+}
+
+// MARK: - Task & Links Tab
+
+private struct TaskAndLinksInspectorTab: View {
+    @Bindable var controller: MapDocumentController
+    @Bindable var library: LibraryManager
+    let node: TopicNode
+
+    @State private var newLinkTitle: String = ""
+    @State private var newLinkURL: String = ""
+    @State private var showTopicLinkPicker: Bool = false
+    @State private var targetMapID: UUID?
+    @State private var targetTopicID: UUID?
+
+    private var task: TaskInfo { node.task ?? TaskInfo() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            // Task Section
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("TASK FIELDS").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { node.task != nil },
+                        set: { enabled in
+                            controller.updateTask(enabled ? TaskInfo(isDone: false, progress: 0) : nil, on: [node.id], actionName: enabled ? "Enable Task" : "Remove Task")
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                }
+
+                if node.task != nil {
+                    Toggle("Completed", isOn: Binding(
+                        get: { task.isDone },
+                        set: { done in
+                            var t = task
+                            t.isDone = done
+                            t.progress = done ? 100 : (t.progress == 100 ? 0 : t.progress)
+                            controller.updateTask(t, on: [node.id], actionName: "Toggle Completed")
+                        }
+                    ))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Progress").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(task.progress ?? 0)%").font(.caption.monospacedDigit())
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(task.progress ?? 0) },
+                                set: { v in
+                                    var t = task
+                                    let pct = Int(v.rounded())
+                                    t.progress = pct
+                                    t.isDone = (pct >= 100)
+                                    controller.updateTask(t, on: [node.id], actionName: "Update Progress")
+                                }
+                            ),
+                            in: 0...100,
+                            step: 25
+                        )
+                    }
+
+                    Picker("Priority", selection: Binding(
+                        get: { task.priority ?? 0 },
+                        set: { p in
+                            var t = task
+                            t.priority = p == 0 ? nil : p
+                            controller.updateTask(t, on: [node.id], actionName: "Task Priority")
+                        }
+                    )) {
+                        Text("None").tag(0)
+                        Text("High").tag(1)
+                        Text("Medium").tag(2)
+                        Text("Low").tag(3)
+                    }
+
+                    optionalDateRow("Start Date", date: task.startDate) { d in
+                        var t = task
+                        t.startDate = d
+                        controller.updateTask(t, on: [node.id], actionName: "Start Date")
+                    }
+
+                    optionalDateRow("Due Date", date: task.dueDate) { d in
+                        var t = task
+                        t.dueDate = d
+                        controller.updateTask(t, on: [node.id], actionName: "Due Date")
+                    }
+                }
+            }
+
+            Divider()
+
+            // Links Section
+            VStack(alignment: .leading, spacing: 10) {
+                Text("LINKS").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+
+                ForEach(node.links) { link in
+                    HStack(spacing: 6) {
+                        Image(systemName: link.kind == .mapTopic ? "arrow.up.forward.app" : "globe")
+                            .foregroundStyle(Color.accentColor)
+                            .font(.caption)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(link.title).font(.caption).lineLimit(1)
+                            if link.kind == .web {
+                                Text(link.urlString).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            } else {
+                                Text("Map / Topic Link").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button {
+                            controller.openLink(link)
+                        } label: {
+                            Image(systemName: "arrow.up.right.square")
+                        }
+                        .buttonStyle(.plain)
+                        .help("Open Link")
+                        Button {
+                            controller.removeLink(link.id, from: node.id)
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(6)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                }
+
+                // Add Web Link
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("Link label (optional)", text: $newLinkTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                    HStack {
+                        TextField("https://example.com", text: $newLinkURL)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                        Button("Add") {
+                            controller.addWebLink(title: newLinkTitle, urlString: newLinkURL, to: node.id)
+                            newLinkTitle = ""
+                            newLinkURL = ""
+                        }
+                        .controlSize(.small)
+                        .disabled(newLinkURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+
+                Button {
+                    targetMapID = controller.map.id
+                    targetTopicID = controller.map.rootID
+                    showTopicLinkPicker = true
+                } label: {
+                    Label("Link to Map or Topic…", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.caption)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $showTopicLinkPicker) {
+                    topicLinkPickerSheet
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func optionalDateRow(_ label: String, date: Date?, onChange: @escaping (Date?) -> Void) -> some View {
+        HStack {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            if let date {
+                DatePicker("", selection: Binding(get: { date }, set: { onChange($0) }), displayedComponents: .date)
+                    .labelsHidden()
+                    .controlSize(.small)
+                Button {
+                    onChange(nil)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button("Set") {
+                    onChange(Date())
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private var topicLinkPickerSheet: some View {
+        let selectedMapEntry = library.entries.first { $0.meta.id == targetMapID }
+        let targetMap: MindMapData? = {
+            if targetMapID == controller.map.id { return controller.map }
+            if let url = selectedMapEntry?.url { return try? MapPackageStore.load(from: url) }
+            return nil
+        }()
+        let topics: [TopicNode] = targetMap.map { m in
+            var list: [TopicNode] = []
+            func walk(_ id: UUID) {
+                guard let n = m.nodes[id] else { return }
+                list.append(n)
+                for c in n.childIDs { walk(c) }
+            }
+            walk(m.rootID)
+            return list
+        } ?? []
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Link to a Map or Topic").font(.headline)
+
+            Picker("Map", selection: $targetMapID) {
+                ForEach(library.entries) { entry in
+                    Text(entry.meta.title).tag(Optional(entry.meta.id))
+                }
+            }
+
+            Picker("Topic", selection: $targetTopicID) {
+                ForEach(topics) { t in
+                    Text(t.title).tag(Optional(t.id))
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { showTopicLinkPicker = false }
+                Button("Add Link") {
+                    if let m = targetMap, let tid = targetTopicID, let t = m.nodes[tid] {
+                        let label = m.id == controller.map.id ? t.title : "\(m.title) → \(t.title)"
+                        controller.addTopicLink(title: label, mapID: m.id, topicID: tid, to: node.id)
+                    }
+                    showTopicLinkPicker = false
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(targetTopicID == nil || targetMap == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+    }
+}
+
+private func swatchRow(selectedHex: String, onSelect: @escaping (String) -> Void) -> some View {
+    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 6), spacing: 5) {
+        ForEach(MapPalette.quickSwatchHexes, id: \.self) { hex in
+            let isSelected = selectedHex.uppercased() == hex.uppercased()
+            Button {
+                onSelect(hex)
+            } label: {
+                Circle()
+                    .fill(Color(hex: hex))
+                    .frame(width: 22, height: 22)
+                    .overlay(Circle().strokeBorder(isSelected ? Color.primary : Color.primary.opacity(0.2), lineWidth: isSelected ? 2 : 0.8))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}

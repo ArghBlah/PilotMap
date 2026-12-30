@@ -1,0 +1,62 @@
+name: PilotMap
+options:
+  bundleIdPrefix: com.ErikSebellinRoss
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: "MQ44N8J7VB"
+    CODE_SIGN_STYLE: Automatic
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+targets:
+  PilotMapCore:
+    type: framework
+    platform: macOS
+    sources:
+      - path: PilotMapCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapCore
+        GENERATE_INFOPLIST_FILE: "YES"
+        DEFINES_MODULE: "YES"
+        SKIP_INSTALL: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks @loader_path/Frameworks"
+  PilotMap:
+    type: application
+    platform: macOS
+    sources:
+      - path: PilotMap
+        excludes:
+          - Info.plist
+    info:
+      path: PilotMap/Info.plist
+    dependencies:
+      - target: PilotMapCore
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMap
+        PRODUCT_NAME: PilotMap
+        INFOPLIST_FILE: PilotMap/Info.plist
+        ENABLE_APP_SANDBOX: "NO"
+        ENABLE_HARDENED_RUNTIME: "NO"
+        ENABLE_PREVIEWS: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+    scheme:
+      testTargets:
+        - PilotMapTests
+  PilotMapTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: PilotMapTests
+    dependencies:
+      - target: PilotMapCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ErikSebellinRoss.PilotMapTests
+        GENERATE_INFOPLIST_FILE: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "@loader_path/../Frameworks @executable_path/../Frameworks"

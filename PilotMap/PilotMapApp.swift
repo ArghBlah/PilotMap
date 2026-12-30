@@ -1,0 +1,193 @@
+import SwiftUI
+import AppKit
+import PilotMapCore
+
+final class PilotMapAppDelegate: NSObject, NSApplicationDelegate {
+    weak var library: LibraryManager?
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor [weak self] in
+            for url in urls {
+                if url.scheme?.lowercased() == "pilotmap" {
+                    self?.library?.handleDeepLink(url)
+                } else if url.pathExtension.lowercased() == MapPackageStore.fileExtension {
+                    self?.library?.openMap(at: url)
+                }
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            library?.document.flushSaveNow()
+        }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            library?.document.flushSaveNow()
+        }
+    }
+}
+
+@main
+struct PilotMapApp: App {
+    @NSApplicationDelegateAdaptor(PilotMapAppDelegate.self) private var appDelegate
+    @State private var library = LibraryManager()
+
+    private var doc: MapDocumentController { library.document }
+
+    private var isEditingText: Bool {
+        doc.editingNodeID != nil || (NSApp.keyWindow?.firstResponder is NSTextView)
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView(library: library)
+                .frame(minWidth: 880, minHeight: 540)
+                .onAppear { appDelegate.library = library }
+                .onOpenURL { url in
+                    if url.scheme?.lowercased() == "pilotmap" {
+                        library.handleDeepLink(url)
+                    } else if url.pathExtension.lowercased() == MapPackageStore.fileExtension {
+                        library.openMap(at: url)
+                    }
+                }
+        }
+        .defaultSize(width: 1320, height: 820)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Mind Map") { library.createNewMap() }
+                    .keyboardShortcut("n", modifiers: .command)
+                Button("Open .pilotmap…") { library.openExternalMapPanel() }
+                    .keyboardShortcut("o", modifiers: .command)
+                Divider()
+                Button("Save Now") { doc.forceSave() }
+                    .keyboardShortcut("s", modifiers: .command)
+                Divider()
+                Menu("Export") {
+                    Button("Export as PDF…") { doc.exportPDFPanel() }
+                        .keyboardShortcut("e", modifiers: [.command, .shift])
+                    Button("Export as High-Res PNG…") { doc.exportPNGPanel() }
+                    Button("Export as SVG…") { doc.exportSVGPanel() }
+                }
+                Divider()
+                Button("Reveal Library in Finder") { library.revealLibraryInFinder() }
+            }
+
+            CommandGroup(replacing: .undoRedo) {
+                Button(doc.undoLabel) { doc.undo() }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .disabled(!doc.canUndo)
+                Button(doc.redoLabel) { doc.redo() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(!doc.canRedo)
+            }
+
+            CommandGroup(replacing: .pasteboard) {
+                Button("Copy") {
+                    if isEditingText { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) }
+                    else { doc.copySelectedToPasteboard() }
+                }
+                .keyboardShortcut("c", modifiers: .command)
+
+                Button("Paste") {
+                    if isEditingText { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
+                    else { doc.pasteFromPasteboard() }
+                }
+                .keyboardShortcut("v", modifiers: .command)
+
+                Button("Duplicate Topic") {
+                    if !isEditingText { doc.duplicateSelected() }
+                }
+                .keyboardShortcut("d", modifiers: .command)
+
+                Divider()
+
+                Button("Copy Style (Format Painter)") { doc.copyStyleFromSelected() }
+                    .keyboardShortcut("c", modifiers: [.command, .option])
+                Button("Paste Style") { doc.pasteStyleToSelected() }
+                    .keyboardShortcut("v", modifiers: [.command, .option])
+                    .disabled(doc.formatPainterStyle == nil)
+
+                Divider()
+
+                Button("Find in This Map…") {
+                    doc.searchCurrentMapOnly = true
+                    doc.showGlobalSearch = true
+                }
+                .keyboardShortcut("f", modifiers: .command)
+
+                Button("Search All Maps…") {
+                    doc.searchCurrentMapOnly = false
+                    doc.showGlobalSearch = true
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("Select All Topics") {
+                    if isEditingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+                    else { doc.selectAll() }
+                }
+                .keyboardShortcut("a", modifiers: .command)
+            }
+
+            CommandMenu("Topic") {
+                Button("Add Subtopic") { doc.addChild(beginEdit: true) }
+                Button("Add Sibling") { doc.addSibling(beginEdit: true) }
+                Button("Edit Title") { doc.beginEditing() }
+                Divider()
+                Button("Toggle Boundary") { doc.toggleBoundaryOnSelected() }
+                Button("Connect Relationship…") { doc.beginConnectingRelationship() }
+                Button("Toggle Task / Done") {
+                    if let id = doc.primarySelectedID { doc.toggleTaskDone(for: id) }
+                }
+                Button("Embed Image…") { doc.attachImagePanel() }
+                Divider()
+                Button("Collapse / Expand Branch") { doc.toggleCollapse() }
+                    .keyboardShortcut("/", modifiers: .command)
+                Button("Expand All Branches") { doc.expandAll() }
+                Button("Collapse Level 1 Branches") { doc.collapseLevel1() }
+                Divider()
+                Button("Delete Selected") {
+                    if !isEditingText { doc.deleteSelected() }
+                }
+            }
+
+            CommandMenu("Layout") {
+                ForEach(MapLayoutKind.allCases) { kind in
+                    Button(kind.displayName) { doc.setLayout(kind) }
+                }
+                Divider()
+                Button("Themes & Theme Editor…") { doc.showThemeEditor = true }
+            }
+
+            CommandMenu("View") {
+                Picker("Mode", selection: Binding(
+                    get: { doc.viewMode },
+                    set: { doc.viewMode = $0 }
+                )) {
+                    ForEach(WorkspaceViewMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                Divider()
+                Button("Zoom In") { doc.zoomIn() }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Zoom Out") { doc.zoomOut() }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button("Actual Size (100%)") { doc.resetZoom() }
+                    .keyboardShortcut("0", modifiers: .command)
+                Button("Fit to Window") { doc.requestFitToWindow() }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button("Center Selection") { doc.requestCenterOnSelection() }
+                    .keyboardShortcut("2", modifiers: .command)
+                Divider()
+                Button(doc.showMiniMap ? "Hide Mini-Map" : "Show Mini-Map") { doc.showMiniMap.toggle() }
+                Button(doc.showInspector ? "Hide Inspector" : "Show Inspector") { doc.showInspector.toggle() }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+            }
+        }
+    }
+}

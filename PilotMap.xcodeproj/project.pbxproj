@@ -1,0 +1,618 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0543E82FADC1FCB663304F2C /* OutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B3282CA894989528113AA68 /* OutlineView.swift */; };
+		0754730BE4773BCE7F536FA7 /* TreeOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE125E62F4F602D2B6E496A /* TreeOperations.swift */; };
+		08FB123EFFC566EBD1C2791A /* SVGExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE202F9806C8CDED4B22D29C /* SVGExporter.swift */; };
+		1E68326E92CE6C9AF97BFBED /* LibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */; };
+		21EC478157C85D56086F35F3 /* MapCanvasRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B6921CAD4A944218A4705 /* MapCanvasRenderer.swift */; };
+		253100B60099CF5561BF84F6 /* GlobalSearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41ECBAB0B87661C88DBFBBEF /* GlobalSearchEngine.swift */; };
+		26BE60AF46750F9596F793E9 /* PilotMapCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BDB20237467D8168D91C588 /* PilotMapCoreTests.swift */; };
+		402B9B021F5309838AA67A77 /* TopicTextMeasurer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */; };
+		48571CA30D4EC2192A872534 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDCC0DA1D6F521435D977DB /* InspectorView.swift */; };
+		4D82885FE32A1725DDBF2BF0 /* GlobalSearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0661726CA002648C77BBA0A5 /* GlobalSearchSheet.swift */; };
+		50418B3B7A396718BD8EBD7E /* PilotMapCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		5FE069D2FA311EF9AA017C6F /* LayoutEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = D43B3E094847820CCA23EBC3 /* LayoutEngine.swift */; };
+		63C59B61E90A7AB7D18DAFCF /* PilotMapCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; };
+		7022B42CED05F40000441422 /* MapDocumentController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00EA693530418371F606C41 /* MapDocumentController.swift */; };
+		86F548D734905D8FC0A27AC4 /* MapPackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99671D12950CE14FF3720F66 /* MapPackageStore.swift */; };
+		8D47B5F8330C1F712BE645BC /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D2891F882CD8EB56769FDA /* ContentView.swift */; };
+		99827C1413916B1EA8FCC9F3 /* MiniMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15265B61A63AD182E0AC810 /* MiniMapView.swift */; };
+		9B7287301DB2F1158CFD24DC /* PilotMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4120CC10A8C652AC16279D89 /* PilotMapApp.swift */; };
+		9E031964F597F8751A129A6A /* MapThemePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F08C1AD8446995797FBB6DA /* MapThemePalette.swift */; };
+		A18569F6E346D40E71683C53 /* InlineTopicEditorOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */; };
+		AB966270896D7401BB89B5EE /* ThemeEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28029343336242E9A1502B39 /* ThemeEditorSheet.swift */; };
+		AC8470C4A466FF7DF0EB3BA9 /* MapModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E460D5A4C99D08660140A4D4 /* MapModels.swift */; };
+		AFBCA5B6841ADA8FC69A21DE /* UndoHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E2A1216CB03862AA88DF185 /* UndoHistory.swift */; };
+		B8E11B07CE894FD07692E12A /* PilotMapCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; };
+		C79412F31AA87D79B7D5E3DE /* MindMapCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA8DB6759054C6121868CCB7 /* MindMapCanvasView.swift */; };
+		E2481AACC7603C429DE6E691 /* PilotMapCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		BCAF9B484300B908113E8606 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E970968E4FC3296449B7FC73 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C8AB5E5A86349B9E1F2C9F80;
+			remoteInfo = PilotMapCore;
+		};
+		ED39343D40C5CC6015FDA566 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E970968E4FC3296449B7FC73 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C8AB5E5A86349B9E1F2C9F80;
+			remoteInfo = PilotMapCore;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DB61AF839409C7044E0F4241 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				E2481AACC7603C429DE6E691 /* PilotMapCore.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FDADFC9F1F628D150D64D3F1 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				50418B3B7A396718BD8EBD7E /* PilotMapCore.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0661726CA002648C77BBA0A5 /* GlobalSearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchSheet.swift; sourceTree = "<group>"; };
+		0CE125E62F4F602D2B6E496A /* TreeOperations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TreeOperations.swift; sourceTree = "<group>"; };
+		198B6921CAD4A944218A4705 /* MapCanvasRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapCanvasRenderer.swift; sourceTree = "<group>"; };
+		1E2A1216CB03862AA88DF185 /* UndoHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoHistory.swift; sourceTree = "<group>"; };
+		1F08C1AD8446995797FBB6DA /* MapThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapThemePalette.swift; sourceTree = "<group>"; };
+		28029343336242E9A1502B39 /* ThemeEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeEditorSheet.swift; sourceTree = "<group>"; };
+		4120CC10A8C652AC16279D89 /* PilotMapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMapApp.swift; sourceTree = "<group>"; };
+		41ECBAB0B87661C88DBFBBEF /* GlobalSearchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchEngine.swift; sourceTree = "<group>"; };
+		4FDCC0DA1D6F521435D977DB /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
+		6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopicTextMeasurer.swift; sourceTree = "<group>"; };
+		6BDB20237467D8168D91C588 /* PilotMapCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotMapCoreTests.swift; sourceTree = "<group>"; };
+		6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = PilotMapCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		72ECFECA797E0A016AC50AAE /* PilotMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PilotMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		99671D12950CE14FF3720F66 /* MapPackageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapPackageStore.swift; sourceTree = "<group>"; };
+		99D2891F882CD8EB56769FDA /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		9B3282CA894989528113AA68 /* OutlineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineView.swift; sourceTree = "<group>"; };
+		A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineTopicEditorOverlay.swift; sourceTree = "<group>"; };
+		AA8DB6759054C6121868CCB7 /* MindMapCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MindMapCanvasView.swift; sourceTree = "<group>"; };
+		B8746A04D77F961D3AF4307E /* PilotMapTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PilotMapTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BE202F9806C8CDED4B22D29C /* SVGExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGExporter.swift; sourceTree = "<group>"; };
+		C00EA693530418371F606C41 /* MapDocumentController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapDocumentController.swift; sourceTree = "<group>"; };
+		D43B3E094847820CCA23EBC3 /* LayoutEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutEngine.swift; sourceTree = "<group>"; };
+		DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryManager.swift; sourceTree = "<group>"; };
+		E15265B61A63AD182E0AC810 /* MiniMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniMapView.swift; sourceTree = "<group>"; };
+		E460D5A4C99D08660140A4D4 /* MapModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapModels.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		8C2807125DEA4F98CBEB90F7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				63C59B61E90A7AB7D18DAFCF /* PilotMapCore.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B984A863A44F6FA386403BAB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B8E11B07CE894FD07692E12A /* PilotMapCore.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2A1268FCE3F416E99A64D9C9 /* PilotMap */ = {
+			isa = PBXGroup;
+			children = (
+				99D2891F882CD8EB56769FDA /* ContentView.swift */,
+				0661726CA002648C77BBA0A5 /* GlobalSearchSheet.swift */,
+				A6B5895FA462BFDD40209004 /* InlineTopicEditorOverlay.swift */,
+				4FDCC0DA1D6F521435D977DB /* InspectorView.swift */,
+				DD2D3E3BB9E347A40D048127 /* LibraryManager.swift */,
+				198B6921CAD4A944218A4705 /* MapCanvasRenderer.swift */,
+				C00EA693530418371F606C41 /* MapDocumentController.swift */,
+				1F08C1AD8446995797FBB6DA /* MapThemePalette.swift */,
+				AA8DB6759054C6121868CCB7 /* MindMapCanvasView.swift */,
+				E15265B61A63AD182E0AC810 /* MiniMapView.swift */,
+				9B3282CA894989528113AA68 /* OutlineView.swift */,
+				4120CC10A8C652AC16279D89 /* PilotMapApp.swift */,
+				28029343336242E9A1502B39 /* ThemeEditorSheet.swift */,
+				6716A0AC953A97D108590401 /* TopicTextMeasurer.swift */,
+			);
+			path = PilotMap;
+			sourceTree = "<group>";
+		};
+		444883D0FB8C4C48706DAAF0 = {
+			isa = PBXGroup;
+			children = (
+				2A1268FCE3F416E99A64D9C9 /* PilotMap */,
+				A6D5C634409F633DFB67479D /* PilotMapCore */,
+				E8AFF93B5C2EB27D777FE267 /* PilotMapTests */,
+				88D660035918A9D294E14D9C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		88D660035918A9D294E14D9C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				72ECFECA797E0A016AC50AAE /* PilotMap.app */,
+				6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */,
+				B8746A04D77F961D3AF4307E /* PilotMapTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A6D5C634409F633DFB67479D /* PilotMapCore */ = {
+			isa = PBXGroup;
+			children = (
+				41ECBAB0B87661C88DBFBBEF /* GlobalSearchEngine.swift */,
+				D43B3E094847820CCA23EBC3 /* LayoutEngine.swift */,
+				E460D5A4C99D08660140A4D4 /* MapModels.swift */,
+				99671D12950CE14FF3720F66 /* MapPackageStore.swift */,
+				BE202F9806C8CDED4B22D29C /* SVGExporter.swift */,
+				0CE125E62F4F602D2B6E496A /* TreeOperations.swift */,
+				1E2A1216CB03862AA88DF185 /* UndoHistory.swift */,
+			);
+			path = PilotMapCore;
+			sourceTree = "<group>";
+		};
+		E8AFF93B5C2EB27D777FE267 /* PilotMapTests */ = {
+			isa = PBXGroup;
+			children = (
+				6BDB20237467D8168D91C588 /* PilotMapCoreTests.swift */,
+			);
+			path = PilotMapTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2B56F63137EF94E6E1D746A4 /* PilotMap */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 11E74B9B0E171AF8E29925AE /* Build configuration list for PBXNativeTarget "PilotMap" */;
+			buildPhases = (
+				0FCEAABB6AF7601F7BAC099D /* Sources */,
+				8C2807125DEA4F98CBEB90F7 /* Frameworks */,
+				DB61AF839409C7044E0F4241 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				67C5397FFF3D6E64F4D00F68 /* PBXTargetDependency */,
+			);
+			name = PilotMap;
+			packageProductDependencies = (
+			);
+			productName = PilotMap;
+			productReference = 72ECFECA797E0A016AC50AAE /* PilotMap.app */;
+			productType = "com.apple.product-type.application";
+		};
+		2EF924441BFDC01A749273BE /* PilotMapTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5E8AAC0EF97B144F4F9E8A46 /* Build configuration list for PBXNativeTarget "PilotMapTests" */;
+			buildPhases = (
+				BD59208C1819097C787BA48D /* Sources */,
+				B984A863A44F6FA386403BAB /* Frameworks */,
+				FDADFC9F1F628D150D64D3F1 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				509D4414DEC78DFA2A124C07 /* PBXTargetDependency */,
+			);
+			name = PilotMapTests;
+			packageProductDependencies = (
+			);
+			productName = PilotMapTests;
+			productReference = B8746A04D77F961D3AF4307E /* PilotMapTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		C8AB5E5A86349B9E1F2C9F80 /* PilotMapCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FE41E70A9844211D47DBBC57 /* Build configuration list for PBXNativeTarget "PilotMapCore" */;
+			buildPhases = (
+				602658A7876A3A3198C71207 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PilotMapCore;
+			packageProductDependencies = (
+			);
+			productName = PilotMapCore;
+			productReference = 6E760FCCF5E77C8693EBEFAB /* PilotMapCore.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E970968E4FC3296449B7FC73 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					2B56F63137EF94E6E1D746A4 = {
+						DevelopmentTeam = MQ44N8J7VB;
+						ProvisioningStyle = Automatic;
+					};
+					2EF924441BFDC01A749273BE = {
+						DevelopmentTeam = MQ44N8J7VB;
+						ProvisioningStyle = Automatic;
+					};
+					C8AB5E5A86349B9E1F2C9F80 = {
+						DevelopmentTeam = MQ44N8J7VB;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 9C0B7BD6F2C20D5AB6522441 /* Build configuration list for PBXProject "PilotMap" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 444883D0FB8C4C48706DAAF0;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 88D660035918A9D294E14D9C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C8AB5E5A86349B9E1F2C9F80 /* PilotMapCore */,
+				2B56F63137EF94E6E1D746A4 /* PilotMap */,
+				2EF924441BFDC01A749273BE /* PilotMapTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0FCEAABB6AF7601F7BAC099D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8D47B5F8330C1F712BE645BC /* ContentView.swift in Sources */,
+				4D82885FE32A1725DDBF2BF0 /* GlobalSearchSheet.swift in Sources */,
+				A18569F6E346D40E71683C53 /* InlineTopicEditorOverlay.swift in Sources */,
+				48571CA30D4EC2192A872534 /* InspectorView.swift in Sources */,
+				1E68326E92CE6C9AF97BFBED /* LibraryManager.swift in Sources */,
+				21EC478157C85D56086F35F3 /* MapCanvasRenderer.swift in Sources */,
+				7022B42CED05F40000441422 /* MapDocumentController.swift in Sources */,
+				9E031964F597F8751A129A6A /* MapThemePalette.swift in Sources */,
+				C79412F31AA87D79B7D5E3DE /* MindMapCanvasView.swift in Sources */,
+				99827C1413916B1EA8FCC9F3 /* MiniMapView.swift in Sources */,
+				0543E82FADC1FCB663304F2C /* OutlineView.swift in Sources */,
+				9B7287301DB2F1158CFD24DC /* PilotMapApp.swift in Sources */,
+				AB966270896D7401BB89B5EE /* ThemeEditorSheet.swift in Sources */,
+				402B9B021F5309838AA67A77 /* TopicTextMeasurer.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		602658A7876A3A3198C71207 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				253100B60099CF5561BF84F6 /* GlobalSearchEngine.swift in Sources */,
+				5FE069D2FA311EF9AA017C6F /* LayoutEngine.swift in Sources */,
+				AC8470C4A466FF7DF0EB3BA9 /* MapModels.swift in Sources */,
+				86F548D734905D8FC0A27AC4 /* MapPackageStore.swift in Sources */,
+				08FB123EFFC566EBD1C2791A /* SVGExporter.swift in Sources */,
+				0754730BE4773BCE7F536FA7 /* TreeOperations.swift in Sources */,
+				AFBCA5B6841ADA8FC69A21DE /* UndoHistory.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BD59208C1819097C787BA48D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				26BE60AF46750F9596F793E9 /* PilotMapCoreTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		509D4414DEC78DFA2A124C07 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C8AB5E5A86349B9E1F2C9F80 /* PilotMapCore */;
+			targetProxy = ED39343D40C5CC6015FDA566 /* PBXContainerItemProxy */;
+		};
+		67C5397FFF3D6E64F4D00F68 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C8AB5E5A86349B9E1F2C9F80 /* PilotMapCore */;
+			targetProxy = BCAF9B484300B908113E8606 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		64C83638B14C247DAE01D964 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "@loader_path/../Frameworks @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapTests;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		7501BAD2B5E1C40B30C375B0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapCore;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		771717739D9C4A9418BEBADC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = PilotMap/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMap;
+				PRODUCT_NAME = PilotMap;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		861B0C61B10C8FD559FF925C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = MQ44N8J7VB;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		97787738BD6897ADA0F7758F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = PilotMap/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMap;
+				PRODUCT_NAME = PilotMap;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		9B9C04F8DC1CB7D1375E1997 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "@loader_path/../Frameworks @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapTests;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		CB3A5374BFE83D95C7B4A036 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = MQ44N8J7VB;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		EEEF13572986A508A58AADF3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ErikSebellinRoss.PilotMapCore;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		11E74B9B0E171AF8E29925AE /* Build configuration list for PBXNativeTarget "PilotMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				771717739D9C4A9418BEBADC /* Debug */,
+				97787738BD6897ADA0F7758F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5E8AAC0EF97B144F4F9E8A46 /* Build configuration list for PBXNativeTarget "PilotMapTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				64C83638B14C247DAE01D964 /* Debug */,
+				9B9C04F8DC1CB7D1375E1997 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		9C0B7BD6F2C20D5AB6522441 /* Build configuration list for PBXProject "PilotMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				861B0C61B10C8FD559FF925C /* Debug */,
+				CB3A5374BFE83D95C7B4A036 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FE41E70A9844211D47DBBC57 /* Build configuration list for PBXNativeTarget "PilotMapCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EEEF13572986A508A58AADF3 /* Debug */,
+				7501BAD2B5E1C40B30C375B0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E970968E4FC3296449B7FC73 /* Project object */;
+}

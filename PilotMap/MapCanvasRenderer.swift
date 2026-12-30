@@ -1,0 +1,820 @@
+import AppKit
+import CoreGraphics
+import PilotMapCore
+
+struct NodeHitZones {
+    var taskCheckboxRect: CGRect?
+    var notesBadgeRect: CGRect?
+    var linksBadgeRect: CGRect?
+}
+
+@MainActor
+final class MapCanvasRenderer {
+    private static var imageCache: [String: NSImage] = [:]
+
+    static func cachedImage(fileName: String, packageURL: URL?) -> NSImage? {
+        guard let packageURL else { return nil }
+        let url = MapPackageStore.assetURL(for: fileName, in: packageURL)
+        let key = url.path
+        if let img = imageCache[key] { return img }
+        guard let img = NSImage(contentsOf: url) else { return nil }
+        if imageCache.count > 200 { imageCache.removeAll() }
+        imageCache[key] = img
+        return img
+    }
+
+    static func clearImageCache() {
+        imageCache.removeAll()
+    }
+
+    private static let dueDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "MMM d"
+        return df
+    }()
+
+    // MARK: - Main Draw Routine (Shared by Canvas + PDF + PNG Export)
+
+    @discardableResult
+    static func draw(
+        ctx: CGContext,
+        map: MindMapData,
+        layout: MapLayoutResult,
+        colors: ResolvedThemeColors,
+        packageURL: URL?,
+        selectedIDs: Set<UUID> = [],
+        primarySelectedID: UUID? = nil,
+        selectedRelationshipID: UUID? = nil,
+        hoveredNodeID: UUID? = nil,
+        hoveredBadgeID: UUID? = nil,
+        editingNodeID: UUID? = nil,
+        dimmedIDs: Set<UUID> = [],
+        isExport: Bool = false
+    ) -> [UUID: NodeHitZones] {
+        var hitZones: [UUID: NodeHitZones] = [:]
+
+        // 1. Boundaries (behind edges & nodes)
+        for bl in layout.boundaries {
+            drawBoundary(ctx: ctx, bl: bl, colors: colors)
+        }
+
+        // 2. Branch edges
+        for edge in layout.edges {
+            drawEdge(ctx: ctx, edge: edge, colors: colors)
+        }
+
+        // 3. Nodes
+        for nl in layout.orderedNodes {
+            guard let node = map.nodes[nl.id] else { continue }
+            let dimmed = dimmedIDs.contains(nl.id)
+            if dimmed { ctx.saveGState(); ctx.setAlpha(0.32) }
+            let zones = drawNode(
+                ctx: ctx,
+                node: node,
+                nl: nl,
+                map: map,
+                colors: colors,
+                packageURL: packageURL,
+                selected: !isExport && selectedIDs.contains(nl.id),
+                isPrimary: !isExport && primarySelectedID == nl.id,
+                isHovered: !isExport && hoveredNodeID == nl.id,
+                isBadgeHovered: !isExport && hoveredBadgeID == nl.id,
+                isEditing: !isExport && editingNodeID == nl.id,
+                isExport: isExport
+            )
+            hitZones[nl.id] = zones
+            if dimmed { ctx.restoreGState() }
+        }
+
+        // 4. Relationship arrows (above edges & nodes)
+        for rl in layout.relationships {
+            drawRelationship(
+                ctx: ctx,
+                rl: rl,
+                isSelected: !isExport && selectedRelationshipID == rl.id,
+                isDark: colors.isDark
+            )
+        }
+
+        return hitZones
+    }
+
+    // MARK: - Boundaries
+
+    private static func drawBoundary(ctx: CGContext, bl: BoundaryLayout, colors: ResolvedThemeColors) {
+        let color = bl.colorHex.flatMap { NSColor(hex: $0) } ?? colors.branchColor(at: 0)
+        let r = bl.frame.cgRect
+        let path: CGPath
+        switch bl.shape {
+        case .roundedBox, .dashedBox:
+            path = CGPath(roundedRect: r, cornerWidth: 16, cornerHeight: 16, transform: nil)
+        case .cloud:
+            path = makeCloudPath(in: r)
+        }
+
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setFillColor(color.withAlphaComponent(colors.isDark ? 0.14 : 0.08).cgColor)
+        ctx.fillPath()
+
+        ctx.addPath(path)
+        ctx.setStrokeColor(color.withAlphaComponent(colors.isDark ? 0.65 : 0.55).cgColor)
+        ctx.setLineWidth(1.8)
+        if bl.shape == .dashedBox {
+            ctx.setLineDash(phase: 0, lengths: [7, 5])
+        }
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+
+        if let label = bl.label, !label.isEmpty {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+                .foregroundColor: NSColor.white
+            ]
+            let sz = (label as NSString).size(withAttributes: attrs)
+            let pill = CGRect(x: r.minX + 14, y: r.minY - 10, width: sz.width + 16, height: 19)
+            let pp = CGPath(roundedRect: pill, cornerWidth: 9.5, cornerHeight: 9.5, transform: nil)
+            ctx.addPath(pp)
+            ctx.setFillColor(color.cgColor)
+            ctx.fillPath()
+            (label as NSString).draw(at: CGPoint(x: pill.minX + 8, y: pill.midY - sz.height / 2), withAttributes: attrs)
+        }
+        ctx.restoreGState()
+    }
+
+    private static func makeCloudPath(in rect: CGRect) -> CGPath {
+        let p = CGMutablePath()
+        let bumpSize: CGFloat = 22
+        let cols = max(2, Int((rect.width / bumpSize).rounded()))
+        let rows = max(2, Int((rect.height / bumpSize).rounded()))
+        let dx = rect.width / CGFloat(cols)
+        let dy = rect.height / CGFloat(rows)
+
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        // Top edge
+        for i in 0..<cols {
+            let x0 = rect.minX + CGFloat(i) * dx
+            let x1 = x0 + dx
+            let cx = (x0 + x1) / 2
+            p.addQuadCurve(to: CGPoint(x: x1, y: rect.minY), control: CGPoint(x: cx, y: rect.minY - 10))
+        }
+        // Right edge
+        for i in 0..<rows {
+            let y0 = rect.minY + CGFloat(i) * dy
+            let y1 = y0 + dy
+            let cy = (y0 + y1) / 2
+            p.addQuadCurve(to: CGPoint(x: rect.maxX, y: y1), control: CGPoint(x: rect.maxX + 10, y: cy))
+        }
+        // Bottom edge
+        for i in (0..<cols).reversed() {
+            let x1 = rect.minX + CGFloat(i) * dx
+            let x0 = x1 + dx
+            let cx = (x0 + x1) / 2
+            p.addQuadCurve(to: CGPoint(x: x1, y: rect.maxY), control: CGPoint(x: cx, y: rect.maxY + 10))
+        }
+        // Left edge
+        for i in (0..<rows).reversed() {
+            let y1 = rect.minY + CGFloat(i) * dy
+            let y0 = y1 + dy
+            let cy = (y0 + y1) / 2
+            p.addQuadCurve(to: CGPoint(x: rect.minX, y: y1), control: CGPoint(x: rect.minX - 10, y: cy))
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    // MARK: - Branch Edges
+
+    private static func drawEdge(ctx: CGContext, edge: EdgeLayout, colors: ResolvedThemeColors) {
+        let baseColor = edge.colorHex.flatMap { NSColor(hex: $0) } ?? colors.branchColor(at: edge.branchColorIndex)
+        let color = baseColor.withAlphaComponent(colors.isDark ? 0.88 : 0.82)
+
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        if edge.lineStyle == .tapered && !edge.isDashed {
+            drawTaperedBranch(ctx: ctx, edge: edge, color: color)
+            ctx.restoreGState()
+            return
+        }
+
+        ctx.setStrokeColor(color.cgColor)
+        let lineWidth: CGFloat = edge.depth == 1 ? 2.6 : (edge.depth == 2 ? 1.8 : 1.4)
+        ctx.setLineWidth(lineWidth)
+        if edge.isDashed {
+            ctx.setLineDash(phase: 0, lengths: [6, 4])
+        }
+
+        ctx.beginPath()
+        ctx.move(to: edge.from.cgPoint)
+        switch edge.lineStyle {
+        case .straight:
+            ctx.addLine(to: edge.to.cgPoint)
+        case .elbow:
+            ctx.addLine(to: edge.control1.cgPoint)
+            ctx.addLine(to: edge.control2.cgPoint)
+            ctx.addLine(to: edge.to.cgPoint)
+        case .curved, .tapered:
+            ctx.addCurve(to: edge.to.cgPoint, control1: edge.control1.cgPoint, control2: edge.control2.cgPoint)
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private static func drawTaperedBranch(ctx: CGContext, edge: EdgeLayout, color: NSColor) {
+        let startHalfW: CGFloat = edge.depth == 1 ? 5.2 : (edge.depth == 2 ? 3.2 : 2.1)
+        let endHalfW: CGFloat = edge.depth == 1 ? 1.3 : 0.9
+        let p0 = edge.from.cgPoint
+        let p1 = edge.control1.cgPoint
+        let p2 = edge.control2.cgPoint
+        let p3 = edge.to.cgPoint
+
+        let steps = 20
+        var leftPts: [CGPoint] = []
+        var rightPts: [CGPoint] = []
+
+        func bez(_ t: CGFloat) -> CGPoint {
+            let mt = 1 - t
+            let x = mt*mt*mt*p0.x + 3*mt*mt*t*p1.x + 3*mt*t*t*p2.x + t*t*t*p3.x
+            let y = mt*mt*mt*p0.y + 3*mt*mt*t*p1.y + 3*mt*t*t*p2.y + t*t*t*p3.y
+            return CGPoint(x: x, y: y)
+        }
+
+        for i in 0...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            let pt = bez(t)
+            let next = bez(min(1, t + 0.02))
+            let prev = bez(max(0, t - 0.02))
+            let dx = next.x - prev.x
+            let dy = next.y - prev.y
+            let len = max(0.001, hypot(dx, dy))
+            let nx = -dy / len
+            let ny = dx / len
+            let hw = startHalfW + (endHalfW - startHalfW) * t
+            leftPts.append(CGPoint(x: pt.x + nx * hw, y: pt.y + ny * hw))
+            rightPts.append(CGPoint(x: pt.x - nx * hw, y: pt.y - ny * hw))
+        }
+
+        ctx.beginPath()
+        ctx.move(to: leftPts[0])
+        for pt in leftPts.dropFirst() { ctx.addLine(to: pt) }
+        for pt in rightPts.reversed() { ctx.addLine(to: pt) }
+        ctx.closePath()
+        ctx.setFillColor(color.cgColor)
+        ctx.fillPath()
+    }
+
+    // MARK: - Nodes
+
+    private static func makeShapePath(rect: CGRect, shape: TopicShape, isRoot: Bool, isMain: Bool) -> CGPath {
+        switch shape {
+        case .roundedRect:
+            let radius: CGFloat = isRoot ? 14 : (isMain ? 10 : 8)
+            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        case .pill:
+            let radius = rect.height / 2.0
+            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        case .rectangle:
+            return CGPath(roundedRect: rect, cornerWidth: 2, cornerHeight: 2, transform: nil)
+        case .diamond:
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+            p.closeSubpath()
+            return p
+        case .underline:
+            return CGPath(roundedRect: rect, cornerWidth: 4, cornerHeight: 4, transform: nil)
+        }
+    }
+
+    private static func drawNode(
+        ctx: CGContext,
+        node: TopicNode,
+        nl: NodeLayout,
+        map: MindMapData,
+        colors: ResolvedThemeColors,
+        packageURL: URL?,
+        selected: Bool,
+        isPrimary: Bool,
+        isHovered: Bool,
+        isBadgeHovered: Bool,
+        isEditing: Bool,
+        isExport: Bool
+    ) -> NodeHitZones {
+        var zones = NodeHitZones()
+        let rect = nl.frame.cgRect
+        let isRoot = nl.depth == 0
+        let isMain = nl.depth == 1
+        let branchHex = map.effectiveBranchHex(of: nl.id, theme: map.resolvedTheme())
+        let branchColor = NSColor(hex: branchHex) ?? colors.branchColor(at: nl.branchColorIndex)
+        let shape = node.style?.shape ?? (isRoot ? .roundedRect : colors.defaultShape)
+        let path = makeShapePath(rect: rect, shape: shape, isRoot: isRoot, isMain: isMain)
+
+        // Shadow
+        if (isRoot || isMain || selected) && shape != .underline {
+            ctx.saveGState()
+            let shadowAlpha: CGFloat = colors.isDark ? 0.36 : (isRoot ? 0.22 : 0.10)
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: isRoot ? 4 : 2),
+                blur: isRoot ? 12 : 6,
+                color: NSColor.black.withAlphaComponent(shadowAlpha).cgColor
+            )
+            ctx.addPath(path)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        // Fill
+        let customFill = node.style?.fillHex.flatMap { NSColor(hex: $0) }
+        if shape != .underline || customFill != nil {
+            let fillColor: NSColor
+            if let customFill {
+                fillColor = customFill
+            } else if isRoot {
+                fillColor = colors.rootFill
+            } else if isMain {
+                fillColor = colors.mainFill(for: branchColor)
+            } else {
+                fillColor = colors.nodeFill
+            }
+            ctx.addPath(path)
+            ctx.setFillColor(fillColor.cgColor)
+            ctx.fillPath()
+        }
+
+        // Border / Accent Bar
+        let customStroke = node.style?.strokeHex.flatMap { NSColor(hex: $0) }
+        let borderW = CGFloat(node.style?.borderWidth ?? (isMain ? 1.6 : 1.0))
+
+        if shape == .underline && customStroke == nil {
+            ctx.setStrokeColor(branchColor.cgColor)
+            ctx.setLineWidth(isMain ? 2.6 : 1.8)
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            ctx.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            ctx.strokePath()
+        } else if isRoot && customStroke == nil {
+            ctx.addPath(path)
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.24).cgColor)
+            ctx.setLineWidth(borderW)
+            ctx.strokePath()
+        } else if isMain || customStroke != nil {
+            ctx.addPath(path)
+            ctx.setStrokeColor((customStroke ?? branchColor.withAlphaComponent(colors.isDark ? 0.78 : 0.62)).cgColor)
+            ctx.setLineWidth(borderW)
+            ctx.strokePath()
+        } else {
+            ctx.addPath(path)
+            ctx.setStrokeColor(colors.nodeBorder.cgColor)
+            ctx.setLineWidth(borderW)
+            ctx.strokePath()
+
+            if shape == .roundedRect || shape == .rectangle {
+                ctx.saveGState()
+                ctx.addPath(path)
+                ctx.clip()
+                ctx.setFillColor(branchColor.cgColor)
+                if map.layout.isOrgChart {
+                    let barY = map.layout == .orgChartDown ? rect.minY : rect.maxY - 3
+                    ctx.fill(CGRect(x: rect.minX, y: barY, width: rect.width, height: 3))
+                } else {
+                    let barX = nl.side == .right ? rect.minX : rect.maxX - 3.5
+                    ctx.fill(CGRect(x: barX, y: rect.minY, width: 3.5, height: rect.height))
+                }
+                ctx.restoreGState()
+            }
+        }
+
+        // Hover ring
+        if isHovered && !selected {
+            ctx.addPath(path)
+            ctx.setStrokeColor(branchColor.withAlphaComponent(0.6).cgColor)
+            ctx.setLineWidth(1.8)
+            ctx.strokePath()
+        }
+
+        // Selection ring
+        if selected {
+            let ringRect = rect.insetBy(dx: -3.5, dy: -3.5)
+            let ringPath = makeShapePath(rect: ringRect, shape: shape == .underline ? .roundedRect : shape, isRoot: isRoot, isMain: isMain)
+            ctx.addPath(ringPath)
+            ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(isPrimary ? 0.95 : 0.65).cgColor)
+            ctx.setLineWidth(isPrimary ? 2.4 : 1.7)
+            ctx.strokePath()
+        }
+
+        // Inner content layout (skip drawing title if SwiftUI inline editor covers this node)
+        if !isEditing {
+            let pad = TopicTextMeasurer.padding(for: nl.depth)
+            let extraDiamondX: CGFloat = shape == .diamond ? 19 : 0
+            let extraDiamondY: CGFloat = shape == .diamond ? 12 : 0
+            var contentRect = CGRect(
+                x: rect.minX + pad.h + extraDiamondX,
+                y: rect.minY + pad.v + extraDiamondY,
+                width: max(12, rect.width - (pad.h + extraDiamondX) * 2),
+                height: max(12, rect.height - (pad.v + extraDiamondY) * 2)
+            )
+
+            // Embedded image
+            if let imgMeta = node.image {
+                let iw = CGFloat(imgMeta.displayWidth)
+                let ih = CGFloat(imgMeta.displayHeight)
+                let imgRect: CGRect
+                if imgMeta.placement == .above {
+                    imgRect = CGRect(x: contentRect.midX - iw / 2, y: contentRect.minY, width: iw, height: ih)
+                    contentRect.origin.y += ih + 8
+                    contentRect.size.height = max(12, contentRect.size.height - (ih + 8))
+                } else {
+                    imgRect = CGRect(x: contentRect.minX, y: contentRect.midY - ih / 2, width: iw, height: ih)
+                    contentRect.origin.x += iw + 10
+                    contentRect.size.width = max(12, contentRect.size.width - (iw + 10))
+                }
+                drawImageThumbnail(ctx: ctx, fileName: imgMeta.assetFileName, packageURL: packageURL, in: imgRect, isDark: colors.isDark)
+            }
+
+            // Footer reservation (due date / notes / links)
+            let hasNotes = TopicTextMeasurer.hasNotes(node)
+            let hasLinks = !node.links.isEmpty
+            let hasDue = node.task?.dueDate != nil
+            let hasFooter = hasNotes || hasLinks || hasDue
+            let footerH: CGFloat = hasFooter ? 19 : 0
+            let titleRowRect = CGRect(
+                x: contentRect.minX,
+                y: contentRect.minY,
+                width: contentRect.width,
+                height: max(12, contentRect.height - footerH)
+            )
+
+            var cursorX = titleRowRect.minX
+
+            // Task checkbox / progress circle
+            if let task = node.task {
+                let cbSize: CGFloat = 14
+                let cbRect = CGRect(x: cursorX, y: titleRowRect.midY - cbSize / 2, width: cbSize, height: cbSize)
+                drawTaskCheckbox(ctx: ctx, task: task, in: cbRect, accent: branchColor, isRoot: isRoot)
+                zones.taskCheckboxRect = cbRect.insetBy(dx: -3, dy: -3)
+                cursorX += cbSize + 6
+            }
+
+            // Icons & markers
+            for iconID in node.icons.prefix(5) {
+                guard let info = TopicIconCatalog.item(for: iconID) else { continue }
+                let iconSize: CGFloat = 14
+                let ir = CGRect(x: cursorX, y: titleRowRect.midY - iconSize / 2, width: iconSize, height: iconSize)
+                if let sym = NSImage(systemSymbolName: info.symbolName, accessibilityDescription: info.label) {
+                    let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+                    let tint = NSColor(hex: info.tintHex) ?? branchColor
+                    if let tinted = sym.withSymbolConfiguration(config)?.tinted(with: tint) {
+                        tinted.draw(in: ir)
+                    }
+                }
+                cursorX += iconSize + 3
+            }
+
+            // Title text
+            let f = TopicTextMeasurer.font(for: nl.depth, style: node.style)
+            let textColor = node.style?.textHex.flatMap { NSColor(hex: $0) } ?? (isRoot ? colors.rootText : colors.nodeText)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = (isRoot && cursorX == titleRowRect.minX) ? .center : .left
+            paragraph.lineBreakMode = .byWordWrapping
+
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: f,
+                .foregroundColor: textColor,
+                .paragraphStyle: paragraph,
+                .strikethroughStyle: (node.task?.isDone == true) ? NSUnderlineStyle.single.rawValue : 0
+            ]
+            let textW = max(10, titleRowRect.maxX - cursorX)
+            let measured = (node.title as NSString).boundingRect(
+                with: CGSize(width: textW, height: titleRowRect.height + 20),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: attrs
+            )
+            let textRect = CGRect(
+                x: cursorX,
+                y: titleRowRect.midY - measured.height / 2,
+                width: textW,
+                height: measured.height + 2
+            )
+            (node.title as NSString).draw(with: textRect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs)
+
+            // Footer badges
+            if hasFooter {
+                let fy = contentRect.maxY - 16
+                var fx = contentRect.minX
+
+                if let due = node.task?.dueDate {
+                    let isOverdue = !(node.task?.isDone == true) && due < Calendar.current.startOfDay(for: Date())
+                    let label = dueDateFormatter.string(from: due)
+                    let badgeColor = isOverdue ? NSColor.systemRed : (isRoot ? NSColor.white.withAlphaComponent(0.28) : branchColor.withAlphaComponent(0.16))
+                    let fgColor = isOverdue ? NSColor.white : (isRoot ? NSColor.white : branchColor)
+                    let dAttrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
+                        .foregroundColor: fgColor
+                    ]
+                    let sz = (label as NSString).size(withAttributes: dAttrs)
+                    let dr = CGRect(x: fx, y: fy, width: sz.width + 10, height: 15)
+                    let dp = CGPath(roundedRect: dr, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
+                    ctx.addPath(dp)
+                    ctx.setFillColor(badgeColor.cgColor)
+                    ctx.fillPath()
+                    (label as NSString).draw(at: CGPoint(x: dr.minX + 5, y: dr.midY - sz.height / 2), withAttributes: dAttrs)
+                    fx += dr.width + 6
+                }
+
+                if hasNotes {
+                    let nr = CGRect(x: fx, y: fy, width: 15, height: 15)
+                    if let sym = NSImage(systemSymbolName: "doc.text.fill", accessibilityDescription: "Notes") {
+                        let tint = isRoot ? NSColor.white.withAlphaComponent(0.85) : NSColor.secondaryLabelColor
+                        sym.tinted(with: tint).draw(in: nr.insetBy(dx: 1, dy: 1))
+                    }
+                    zones.notesBadgeRect = nr.insetBy(dx: -3, dy: -3)
+                    fx += 19
+                }
+
+                if hasLinks {
+                    let lr = CGRect(x: fx, y: fy, width: 15, height: 15)
+                    if let sym = NSImage(systemSymbolName: "link", accessibilityDescription: "Links") {
+                        let tint = isRoot ? NSColor.white.withAlphaComponent(0.9) : NSColor.controlAccentColor
+                        sym.tinted(with: tint).draw(in: lr.insetBy(dx: 1, dy: 1))
+                    }
+                    zones.linksBadgeRect = lr.insetBy(dx: -3, dy: -3)
+                }
+            }
+        }
+
+        // Collapse / Expand badge (hidden during export)
+        if !isExport, let badge = nl.collapseBadgeRect {
+            let shouldShow = nl.isCollapsed || isHovered || selected || isBadgeHovered
+            if shouldShow {
+                let br = badge.cgRect
+                let bp = CGPath(roundedRect: br, cornerWidth: br.height / 2, cornerHeight: br.height / 2, transform: nil)
+                ctx.addPath(bp)
+                if nl.isCollapsed {
+                    ctx.setFillColor(branchColor.cgColor)
+                    ctx.fillPath()
+                    let label = "\(nl.hiddenDescendantCount)"
+                    let bAttrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),
+                        .foregroundColor: NSColor.white
+                    ]
+                    let sz = (label as NSString).size(withAttributes: bAttrs)
+                    (label as NSString).draw(at: CGPoint(x: br.midX - sz.width / 2, y: br.midY - sz.height / 2), withAttributes: bAttrs)
+                } else {
+                    ctx.setFillColor((colors.isDark ? NSColor(white: 0.22, alpha: 1.0) : NSColor.white).cgColor)
+                    ctx.fillPath()
+                    ctx.addPath(bp)
+                    ctx.setStrokeColor(branchColor.cgColor)
+                    ctx.setLineWidth(1.3)
+                    ctx.strokePath()
+                    ctx.setStrokeColor(branchColor.cgColor)
+                    ctx.setLineWidth(1.6)
+                    ctx.beginPath()
+                    ctx.move(to: CGPoint(x: br.midX - 4, y: br.midY))
+                    ctx.addLine(to: CGPoint(x: br.midX + 4, y: br.midY))
+                    ctx.strokePath()
+                }
+            }
+        }
+
+        return zones
+    }
+
+    private static func drawTaskCheckbox(ctx: CGContext, task: TaskInfo, in rect: CGRect, accent: NSColor, isRoot: Bool) {
+        let color = isRoot ? NSColor.white : accent
+        let circle = CGPath(ellipseIn: rect, transform: nil)
+        if task.isDone {
+            ctx.addPath(circle)
+            ctx.setFillColor(NSColor.systemGreen.cgColor)
+            ctx.fillPath()
+            ctx.setStrokeColor(NSColor.white.cgColor)
+            ctx.setLineWidth(1.8)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: rect.minX + 3.5, y: rect.midY + 0.2))
+            ctx.addLine(to: CGPoint(x: rect.midX - 0.5, y: rect.maxY - 3.5))
+            ctx.addLine(to: CGPoint(x: rect.maxX - 3.2, y: rect.minY + 3.8))
+            ctx.strokePath()
+        } else if let progress = task.progress, progress > 0 && progress < 100 {
+            ctx.addPath(circle)
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(1.4)
+            ctx.strokePath()
+            let r = rect.width / 2 - 1.5
+            let start = -CGFloat.pi / 2
+            let end = start + (CGFloat(progress) / 100.0) * CGFloat.pi * 2
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: rect.midX, y: rect.midY))
+            ctx.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: r, startAngle: start, endAngle: end, clockwise: false)
+            ctx.closePath()
+            ctx.setFillColor(color.cgColor)
+            ctx.fillPath()
+        } else {
+            ctx.addPath(circle)
+            ctx.setStrokeColor(color.withAlphaComponent(0.85).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.strokePath()
+        }
+    }
+
+    private static func drawImageThumbnail(ctx: CGContext, fileName: String, packageURL: URL?, in rect: CGRect, isDark: Bool) {
+        let clip = CGPath(roundedRect: rect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        ctx.saveGState()
+        ctx.addPath(clip)
+        ctx.clip()
+        if let img = cachedImage(fileName: fileName, packageURL: packageURL) {
+            img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+        } else {
+            ctx.setFillColor((isDark ? NSColor(white: 0.25, alpha: 1.0) : NSColor(white: 0.9, alpha: 1.0)).cgColor)
+            ctx.fill(rect)
+        }
+        ctx.restoreGState()
+        ctx.addPath(clip)
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.1).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
+    }
+
+    // MARK: - Relationship Arrows
+
+    private static func drawRelationship(ctx: CGContext, rl: RelationshipLayout, isSelected: Bool, isDark: Bool) {
+        let color = rl.colorHex.flatMap { NSColor(hex: $0) } ?? NSColor.systemCoralCompatible
+        let start = rl.start.cgPoint
+        let end = rl.end.cgPoint
+        let ctrl = rl.control.cgPoint
+
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        if isSelected {
+            ctx.beginPath()
+            ctx.move(to: start)
+            ctx.addQuadCurve(to: end, control: ctrl)
+            ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.35).cgColor)
+            ctx.setLineWidth(7.0)
+            ctx.strokePath()
+        }
+
+        ctx.beginPath()
+        ctx.move(to: start)
+        ctx.addQuadCurve(to: end, control: ctrl)
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(isSelected ? 2.4 : 1.9)
+        if rl.isDashed {
+            ctx.setLineDash(phase: 0, lengths: [6, 4])
+        }
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+
+        // Arrow heads
+        if rl.arrowStyle == .end || rl.arrowStyle == .both {
+            drawArrowHead(ctx: ctx, tip: end, from: ctrl, color: color)
+        }
+        if rl.arrowStyle == .both {
+            drawArrowHead(ctx: ctx, tip: start, from: ctrl, color: color)
+        }
+
+        // Midpoint label pill
+        if let label = rl.label, !label.isEmpty {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+                .foregroundColor: NSColor.white
+            ]
+            let sz = (label as NSString).size(withAttributes: attrs)
+            let mid = rl.midpoint.cgPoint
+            let pill = CGRect(x: mid.x - sz.width / 2 - 7, y: mid.y - 9.5, width: sz.width + 14, height: 19)
+            let pp = CGPath(roundedRect: pill, cornerWidth: 9.5, cornerHeight: 9.5, transform: nil)
+            ctx.addPath(pp)
+            ctx.setFillColor((isSelected ? NSColor.controlAccentColor : color).cgColor)
+            ctx.fillPath()
+            (label as NSString).draw(at: CGPoint(x: pill.minX + 7, y: pill.midY - sz.height / 2), withAttributes: attrs)
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawArrowHead(ctx: CGContext, tip: CGPoint, from: CGPoint, color: NSColor) {
+        let angle = atan2(tip.y - from.y, tip.x - from.x)
+        let len: CGFloat = 10
+        let spread: CGFloat = 0.45
+        let p1 = CGPoint(x: tip.x - len * cos(angle - spread), y: tip.y - len * sin(angle - spread))
+        let p2 = CGPoint(x: tip.x - len * cos(angle + spread), y: tip.y - len * sin(angle + spread))
+        ctx.beginPath()
+        ctx.move(to: tip)
+        ctx.addLine(to: p1)
+        ctx.addLine(to: p2)
+        ctx.closePath()
+        ctx.setFillColor(color.cgColor)
+        ctx.fillPath()
+    }
+
+    // MARK: - PDF & PNG Export
+
+    static func exportPDF(map: MindMapData, layout: MapLayoutResult, theme: MapTheme, packageURL: URL?, to url: URL) throws {
+        let pad: CGFloat = 48
+        let b = layout.orderedNodes.isEmpty ? Rect2D(x: -100, y: -100, width: 200, height: 200) : layout.bounds
+        var mediaBox = CGRect(x: 0, y: 0, width: CGFloat(b.width) + pad * 2, height: CGFloat(b.height) + pad * 2)
+
+        guard let pdfCtx = CGContext(url as CFURL, mediaBox: &mediaBox, nil) else {
+            throw MapPackageError.fileWriteFailed("Could not create PDF context.")
+        }
+        let colors = ResolvedThemeColors.resolve(theme: theme, systemIsDark: theme.isDarkAppearance)
+        pdfCtx.beginPDFPage(nil)
+        pdfCtx.setFillColor(colors.canvasBg.cgColor)
+        pdfCtx.fill(mediaBox)
+
+        // Flip to match AppKit isFlipped=true coordinates
+        pdfCtx.translateBy(x: 0, y: mediaBox.height)
+        pdfCtx.scaleBy(x: 1, y: -1)
+        pdfCtx.translateBy(x: pad - CGFloat(b.minX), y: pad - CGFloat(b.minY))
+
+        let nsCtx = NSGraphicsContext(cgContext: pdfCtx, flipped: true)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        draw(ctx: pdfCtx, map: map, layout: layout, colors: colors, packageURL: packageURL, isExport: true)
+        NSGraphicsContext.restoreGraphicsState()
+
+        pdfCtx.endPDFPage()
+        pdfCtx.closePDF()
+    }
+
+    static func exportPNG(
+        map: MindMapData,
+        layout: MapLayoutResult,
+        theme: MapTheme,
+        packageURL: URL?,
+        scale: CGFloat = 2.0,
+        transparentBackground: Bool = false,
+        to url: URL
+    ) throws {
+        let pad: CGFloat = 48
+        let b = layout.orderedNodes.isEmpty ? Rect2D(x: -100, y: -100, width: 200, height: 200) : layout.bounds
+        let logicalW = max(100, CGFloat(b.width) + pad * 2)
+        let logicalH = max(100, CGFloat(b.height) + pad * 2)
+        let pixelW = Int((logicalW * scale).rounded())
+        let pixelH = Int((logicalH * scale).rounded())
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelW,
+            pixelsHigh: pixelH,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            throw MapPackageError.fileWriteFailed("Could not allocate PNG bitmap.")
+        }
+        rep.size = NSSize(width: logicalW, height: logicalH)
+
+        guard let nsCtx = NSGraphicsContext(bitmapImageRep: rep) else {
+            throw MapPackageError.fileWriteFailed("Could not create graphics context for PNG.")
+        }
+        let colors = ResolvedThemeColors.resolve(theme: theme, systemIsDark: theme.isDarkAppearance)
+        let cg = nsCtx.cgContext
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        if !transparentBackground {
+            cg.setFillColor(colors.canvasBg.cgColor)
+            cg.fill(CGRect(x: 0, y: 0, width: logicalW, height: logicalH))
+        }
+        cg.translateBy(x: 0, y: logicalH)
+        cg.scaleBy(x: 1, y: -1)
+        cg.translateBy(x: pad - CGFloat(b.minX), y: pad - CGFloat(b.minY))
+        draw(ctx: cg, map: map, layout: layout, colors: colors, packageURL: packageURL, isExport: true)
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            throw MapPackageError.fileWriteFailed("Could not encode PNG data.")
+        }
+        try pngData.write(to: url, options: .atomic)
+    }
+}
+
+private extension NSColor {
+    static var systemCoralCompatible: NSColor {
+        NSColor(srgbRed: 0.88, green: 0.34, blue: 0.32, alpha: 1.0)
+    }
+}
+
+private extension NSImage {
+    func tinted(with color: NSColor) -> NSImage {
+        let image = self.copy() as! NSImage
+        image.lockFocus()
+        color.set()
+        let rect = NSRect(origin: .zero, size: image.size)
+        rect.fill(using: .sourceAtop)
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
+    }
+}
