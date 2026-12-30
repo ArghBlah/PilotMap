@@ -3,7 +3,7 @@
 **Target Platforms:** macOS & iPhone (all phases complete!)  
 **Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
 **GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
-**Current Version:** `v1.7.1` (Build `14`) — *Ready for testing*  
+**Current Version:** `v1.7.1` (Build `14`) — *Tested & approved*  
 **Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
 
 > **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
@@ -150,7 +150,7 @@
 - `10.6` **iPhone Share Sheet Extension (`PilotMapShareExtension`)** — share web links, text, images, or files straight from Safari or any iOS app into any PilotMap mind map
 - `10.7` **Conflict Safety & Automatic Snapshot Backups** — automatically saves timestamped `backups/snapshot-*.json` copies before sync updates, conflicts, and restores (with 1-click **Restore** & **Save Snapshot Now**); concurrent edits on two devices keep the newer copy AND preserve the other device's version as a separate `(Conflict from ...)` map so nothing is ever lost
 
-### ✅ `v1.7.1` — Dock Icon & iPhone Pinch-to-Zoom Fixes *(Current)*
+### ✅ `v1.7.1` — Dock Icon & iPhone Pinch-to-Zoom Fixes *(Tested & Approved)*
 - **Dock Icon Fix (macOS)** — removed the manual Dock tile override that turned transparent after launch so macOS displays PilotMap's crisp native `AppIcon` cleanly in both Finder and the Dock
 - `10.2` **iPhone Pinch-to-Zoom Fix** — switched `PilotMapMobile` canvas gestures to simultaneous UIKit pinch/pan/tap recognizers powered by `CanvasViewportMath.zoomAroundAnchor`, so pinching zooms right toward the spot between your fingers instead of pulling toward the center topic
 

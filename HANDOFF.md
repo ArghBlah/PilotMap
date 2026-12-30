@@ -3,10 +3,10 @@
 *Last updated at the `v1.7.1` release point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
 
 ## Current Status
-- **Latest release:** `v1.7.1` (Build `14`), tag `v1.7.1` — **ready for user testing**.
+- **Latest release:** `v1.7.1` (Build `14`), tag `v1.7.1` — **tested and approved**.
 - **Tests:** `49 / 49` PilotMap unit tests passing in `~1.10s` + `102 / 102` PilotMail core tests passing; zero compiler warnings in PilotMap (macOS & iOS device).
-- **Progress:** All 38 V1 features + Phases L1–L5 complete (**81 / 81 selected features done — 100%**).
-- **PilotMail status:** Last updated in `v1.7.0` (`655e14c`). **No PilotMail or PilotPhone rebuild needed** for `v1.7.1`. *(Rebuild `PilotMapMobile` onto iPhone for the pinch-to-zoom fix.)*
+- **Progress:** All 38 V1 features + Phases L1–L5 complete (**81 / 81 selected features done — 100%** across macOS, iPhone, Dropbox Sync, and PilotMail/PilotPhone integration).
+- **PilotMail status:** Last updated in `v1.7.0` (`655e14c`). **No PilotMail or PilotPhone rebuild needed** at this pause point.
 
 ---
 
@@ -26,9 +26,12 @@
 ## Environment & Build Workflow
 - **Machine:** macOS 27.2.1 (26B131), Xcode 27.3 (27C47), Swift 6.4.4, `arm64`, `/opt/homebrew/bin/xcodegen`.
 - **Sandbox note:** Commands touching `/Users/eriksr/Documents/GitHub/PilotMap` (git, xcodegen, ditto, codesign) and `xcodebuild` (macro plugin server) require `BypassSandbox: true`.
-- **Version bumping:** Always update **both**:
-  1. `project.yml` (`CFBundleShortVersionString` and `CFBundleVersion`)
+- **Version bumping:** Always update all **5** locations:
+  1. `project.yml` (`CFBundleShortVersionString` / `CFBundleVersion` and `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` across all targets)
   2. `PilotMap/ContentView.swift` (fallback `appVersion` / `appBuild` strings)
+  3. `PilotMap/QuickCaptureView.swift` (fallback version string in Menu Bar footer)
+  4. `PilotMapMobile/Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`)
+  5. `PilotMapShareExtension/Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`)
 - **Important `xcodegen` rule:** Keep all version, UTI, and URL scheme (`pilotmap://`) keys inside `project.yml`'s `info.properties` because `xcodegen generate` regenerates `PilotMap/Info.plist`.
 - **Generate project (run whenever files or versions change):**
   ```bash
@@ -52,8 +55,18 @@
         /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
   codesign --force --deep --sign - /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
   codesign --verify --deep --strict /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
+  touch /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app
   defaults read /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app/Contents/Info CFBundleShortVersionString
   defaults read /Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app/Contents/Info CFBundleVersion
+  ```
+- **Verify iOS real-device build (`PilotMapMobile` + `PilotMapCoreiOS` + `PilotMapShareExtension`):**
+  ```bash
+  xcodebuild -project /Users/eriksr/Documents/GitHub/PilotMap/PilotMap.xcodeproj \
+    -scheme PilotMapMobile -configuration Debug -sdk iphoneos \
+    -destination 'generic/platform=iOS' \
+    -derivedDataPath /tmp/PilotMapMobileDeviceDerivedData \
+    CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
   ```
 - **Release commit/tag/push:** Update `ROADMAP.md` and `HANDOFF.md`, commit all changes in `/Users/eriksr/Documents/GitHub/PilotMap`, create tag `vX.Y.Z`, and run `git push origin main vX.Y.Z`.
 
@@ -116,3 +129,7 @@
    - Embedded files/images = clean thumbnail (no paperclip); linked files/images = thumbnail + paperclip badge (blue online, orange offline).
    - Keep icons razor-sharp via `VectorIconDrawer` (no blurry `lockFocus()` bitmaps) and ensure sheets/editors work cleanly in both Light & Dark Mode (avoid hardcoded light backgrounds behind adaptive text).
    - Never add empty/redundant `.labelsHidden()` omissions on segmented pickers in narrow Inspector panes (avoids vertical wrapping like `In-spec-tor`).
+   - Use `DropdownPicker.swift` instead of SwiftUI `Picker` inside `ScrollView` on macOS (avoids the macOS `NSPopUpButton` immediate-close bug).
+   - Leave `NSApp.applicationIconImage` unset so macOS displays the native bundle `AppIcon` cleanly on the Dock (and always run `lsregister -f` + `touch` when replacing `Builds/PilotMap.app`).
+   - Keep `PilotMapMobile`, `PilotMapCoreiOS`, and `PilotMapShareExtension` at `TARGETED_DEVICE_FAMILY: "1"` (iPhone only) and preserve all required `CFBundle*` keys (`CFBundleIdentifier`, `CFBundleExecutable`, `CFBundleName`, `CFBundlePackageType`, `CFBundleInfoDictionaryVersion`, `CFBundleDevelopmentRegion`) in their `Info.plist` files.
+   - On `PilotMapMobile`, keep UIKit simultaneous `UIPinchGestureRecognizer` + `UIPanGestureRecognizer` anchored via `CanvasViewportMath.zoomAroundAnchor` so pinching always zooms toward the spot between the user's fingers.
