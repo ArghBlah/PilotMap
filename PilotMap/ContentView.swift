@@ -203,6 +203,13 @@ struct ContentView: View {
         .sheet(isPresented: Bindable(doc).showTemplatePicker) { TemplatePickerSheet(library: library) }
         .sheet(isPresented: Bindable(doc).showSmartRulesSheet) { SmartRulesSheet(controller: doc) }
         .sheet(isPresented: Bindable(doc).showProjectResourcesSheet) { ProjectResourcesBudgetSheet(controller: doc) }
+        .sheet(isPresented: Bindable(doc).showSanitizedExportSheet) { SanitizedExportSheet(controller: doc) }
+        .sheet(item: Bindable(library).pendingEmailCapture) { payload in
+            IncomingEmailCaptureSheet(library: library, payload: payload)
+        }
+        .sheet(isPresented: Bindable(library).showQuickCaptureSheet) {
+            QuickCapturePopoverView(library: library, isSheet: true)
+        }
         .sheet(isPresented: Bindable(doc).showGlobalSearch) { GlobalSearchSheet(controller: doc, library: library) }
         .sheet(item: Bindable(doc).pendingFileDrop) { drop in
             AttachFilePromptSheet(
@@ -532,11 +539,11 @@ struct ContentView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
     }
 
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "11"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "12"
     }
 
     private var saveDotColor: Color {

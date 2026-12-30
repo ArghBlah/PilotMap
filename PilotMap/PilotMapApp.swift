@@ -97,6 +97,17 @@ struct PilotMapApp: App {
                         .keyboardShortcut("e", modifiers: [.command, .shift])
                     Button("Export as High-Res PNG…") { doc.exportPNGPanel() }
                     Button("Export as SVG…") { doc.exportSVGPanel() }
+                    Divider()
+                    Button("Export as Markdown (.md)…") { doc.exportMarkdownPanel() }
+                    Button("Export as Plain Text (.txt)…") { doc.exportPlainTextPanel() }
+                    Button("Export as OPML Outline (.opml)…") { doc.exportOPMLPanel() }
+                    Divider()
+                    Button("Export as Microsoft Word (.docx)…") { doc.exportDocxPanel() }
+                    Button("Export as PowerPoint (.pptx)…") { doc.exportPptxPanel() }
+                    Button("Export as Interactive HTML5 (.html)…") { doc.exportHTML5Panel() }
+                    Divider()
+                    Button("Private / Sanitized Share Export…") { doc.showSanitizedExportSheet = true }
+                        .keyboardShortcut("e", modifiers: [.command, .option])
                 }
                 Divider()
                 Button("Reveal Library in Finder") { library.revealLibraryInFinder() }
@@ -169,6 +180,8 @@ struct PilotMapApp: App {
                 Button("Add Callout") { doc.addCalloutOnSelected() }
                 Button("Add Summary Bracket") { doc.addSummaryBracketOnSelected() }
                 Button("Add Floating Topic") { doc.addFloatingTopic(at: Point2D(x: 240, y: -160), beginEdit: true) }
+                Button("Quick Capture…") { library.showQuickCaptureSheet = true }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
                 Button("Connect Relationship…") { doc.beginConnectingRelationship() }
                 Divider()
                 Button("Focus on Branch") { doc.focusOnSelectedBranch() }
@@ -259,5 +272,10 @@ struct PilotMapApp: App {
                     .disabled(!doc.filterResult.isActive)
             }
         }
+
+        MenuBarExtra("PilotMap", systemImage: "point.3.connected.trianglepath.dotted") {
+            QuickCapturePopoverView(library: library, isSheet: false)
+        }
+        .menuBarExtraStyle(.window)
     }
 }

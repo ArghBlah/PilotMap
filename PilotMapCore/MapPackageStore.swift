@@ -21,7 +21,7 @@ public enum MapPackageStore {
     public static let fileExtension = "pilotmap"
     public static let mapFileName = "map.json"
     public static let metaFileName = "meta.json"
-    public static let subfolders = ["files", "emails", "assets"]
+    public static let subfolders = ["files", "emails", "assets", "previews"]
 
     private static func makeEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
@@ -57,6 +57,28 @@ public enum MapPackageStore {
         let metaData = try encoder.encode(meta)
         let metaURL = packageURL.appendingPathComponent(metaFileName)
         try metaData.write(to: metaURL, options: .atomic)
+    }
+
+    // MARK: - Offline Preview Snapshots (7.8)
+
+    public static func savePreviewSnapshot(
+        data: Data,
+        fileExtension: String,
+        attachmentID: UUID,
+        in packageURL: URL
+    ) throws -> String {
+        let dir = packageURL.appendingPathComponent("previews", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let cleanExt = fileExtension.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+        let ext = cleanExt.isEmpty ? "png" : cleanExt
+        let fileName = "\(attachmentID.uuidString).\(ext)"
+        let rel = "previews/\(fileName)"
+        try data.write(to: dir.appendingPathComponent(fileName), options: .atomic)
+        return rel
+    }
+
+    public static func resolvePreviewSnapshot(relativePath: String, in packageURL: URL) -> URL {
+        packageURL.appendingPathComponent(relativePath)
     }
 
     public static func load(from packageURL: URL) throws -> MindMapData {

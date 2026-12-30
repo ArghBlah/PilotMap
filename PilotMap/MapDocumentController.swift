@@ -85,6 +85,7 @@ final class MapDocumentController {
     var showSmartRulesSheet: Bool = false
     var showFilterPopover: Bool = false
     var showProjectResourcesSheet: Bool = false
+    var showSanitizedExportSheet: Bool = false
 
     // Phase L2 & L3 live evaluation state
     var propertyEvaluation: MapEvaluationResult = .empty
@@ -335,7 +336,10 @@ final class MapDocumentController {
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         case .attachment(let nodeID, let attID):
             guard let att = map.nodes[nodeID]?.attachments.first(where: { $0.id == attID }) else { return nil }
-            return DocumentLinkResolver.resolve(att, packageURL: packageURL).availability.url
+            if let live = DocumentLinkResolver.resolve(att, packageURL: packageURL).availability.url {
+                return live
+            }
+            return DocumentLinkResolver.cachedPreviewURL(for: att, packageURL: packageURL)
         case .email(let nodeID, let emailID):
             if let em = map.nodes[nodeID]?.emails.first(where: { $0.id == emailID }) {
                 openEmailReader(for: em, on: nodeID)
@@ -1359,6 +1363,28 @@ final class MapDocumentController {
         select(nodeID)
         showInspector = true
         inspectorTab = .files
+        // Auto-capture offline preview snapshots for linked files (7.8)
+        for att in created where att.storageMode == .linked && att.kind != .folder {
+            refreshOfflinePreview(for: att.id, on: nodeID)
+        }
+    }
+
+    func refreshOfflinePreview(for attachmentID: UUID, on nodeID: UUID) {
+        guard let packageURL,
+              let att = map.nodes[nodeID]?.attachments.first(where: { $0.id == attachmentID }),
+              att.storageMode == .linked, att.kind != .folder,
+              case .available(let resolvedURL) = DocumentLinkResolver.resolve(att, packageURL: packageURL).availability else {
+            return
+        }
+        Task { [weak self] in
+            guard let snap = await DocumentLinkResolver.captureOfflinePreview(for: att, resolvedURL: resolvedURL, packageURL: packageURL) else { return }
+            guard let self, var current = self.map.nodes[nodeID]?.attachments.first(where: { $0.id == attachmentID }) else { return }
+            current.cachedPreviewRelativePath = snap.relativePath
+            current.cachedPreviewCapturedAt = snap.capturedAt
+            self.map.updateAttachment(current, on: nodeID)
+            self.scheduleAutoSave()
+            NotificationCenter.default.post(name: .pilotMapThumbnailDidLoad, object: attachmentID.uuidString)
+        }
     }
 
     func resolveAttachment(_ attachment: TopicAttachment, on nodeID: UUID) -> DocumentAvailability {
@@ -1378,7 +1404,9 @@ final class MapDocumentController {
         case .available(let url):
             activeWorkbench = ActiveDocumentWorkbench(attachment: attachment, nodeID: nodeID, resolvedURL: url, startInEditMode: editMode)
         case .offlineVolume(let name, _, let serverURL):
-            if let serverURL {
+            if let cached = DocumentLinkResolver.cachedPreviewURL(for: attachment, packageURL: packageURL) {
+                activeWorkbench = ActiveDocumentWorkbench(attachment: attachment, nodeID: nodeID, resolvedURL: cached, startInEditMode: false, isOfflineSnapshot: true)
+            } else if let serverURL {
                 onError?("“\(attachment.displayName)” is on offline drive “\(name)”. Use Reconnect Share (\(serverURL)) to bring it back online.")
             } else {
                 onError?("“\(attachment.displayName)” is on offline drive “\(name)”. Connect the drive and try again.")
@@ -2128,6 +2156,87 @@ final class MapDocumentController {
             } catch {
                 onError?("SVG export failed: \(error.localizedDescription)")
             }
+        }
+    }
+
+    func exportMarkdownPanel() {
+        let panel = NSSavePanel()
+        panel.title = "Export Map as Markdown"
+        panel.nameFieldStringValue = "\(MapPackageStore.sanitizeFileName(map.title)).md"
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        if panel.runModal() == .OK, let url = panel.url {
+            let md = OutlineExporter.exportMarkdown(map: map, evaluation: propertyEvaluation, smartRules: smartRulesResult, projectPlan: projectPlan)
+            do { try md.write(to: url, atomically: true, encoding: .utf8) }
+            catch { onError?("Markdown export failed: \(error.localizedDescription)") }
+        }
+    }
+
+    func exportPlainTextPanel() {
+        let panel = NSSavePanel()
+        panel.title = "Export Map as Plain Text Outline"
+        panel.nameFieldStringValue = "\(MapPackageStore.sanitizeFileName(map.title)).txt"
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let url = panel.url {
+            let txt = OutlineExporter.exportPlainText(map: map, evaluation: propertyEvaluation, smartRules: smartRulesResult, projectPlan: projectPlan)
+            do { try txt.write(to: url, atomically: true, encoding: .utf8) }
+            catch { onError?("Text export failed: \(error.localizedDescription)") }
+        }
+    }
+
+    func exportOPMLPanel() {
+        let panel = NSSavePanel()
+        panel.title = "Export Map as OPML Outline"
+        panel.nameFieldStringValue = "\(MapPackageStore.sanitizeFileName(map.title)).opml"
+        panel.allowedContentTypes = [UTType(filenameExtension: "opml") ?? .xml]
+        if panel.runModal() == .OK, let url = panel.url {
+            let opml = OutlineExporter.exportOPML(map: map, evaluation: propertyEvaluation, smartRules: smartRulesResult, projectPlan: projectPlan)
+            do { try opml.write(to: url, atomically: true, encoding: .utf8) }
+            catch { onError?("OPML export failed: \(error.localizedDescription)") }
+        }
+    }
+
+    func exportDocxPanel() {
+        let panel = NSSavePanel()
+        panel.title = "Export Map as Microsoft Word (.docx)"
+        panel.nameFieldStringValue = "\(MapPackageStore.sanitizeFileName(map.title)).docx"
+        panel.allowedContentTypes = [UTType(filenameExtension: "docx") ?? .data]
+        if panel.runModal() == .OK, let url = panel.url {
+            do { try OfficeExporter.exportDocx(map: map, evaluation: propertyEvaluation, smartRules: smartRulesResult, projectPlan: projectPlan, to: url) }
+            catch { onError?("Word export failed: \(error.localizedDescription)") }
+        }
+    }
+
+    func exportPptxPanel() {
+        let panel = NSSavePanel()
+        panel.title = "Export Map as Microsoft PowerPoint (.pptx)"
+        panel.nameFieldStringValue = "\(MapPackageStore.sanitizeFileName(map.title)).pptx"
+        panel.allowedContentTypes = [UTType(filenameExtension: "pptx") ?? .data]
+        if panel.runModal() == .OK, let url = panel.url {
+            do { try OfficeExporter.exportPptx(map: map, evaluation: propertyEvaluation, smartRules: smartRulesResult, projectPlan: projectPlan, to: url) }
+            catch { onError?("PowerPoint export failed: \(error.localizedDescription)") }
+        }
+    }
+
+    func exportHTML5Panel() {
+        let panel = NSSavePanel()
+        panel.title = "Export Interactive HTML5 Map"
+        panel.nameFieldStringValue = "\(MapPackageStore.sanitizeFileName(map.title)).html"
+        panel.allowedContentTypes = [.html]
+        if panel.runModal() == .OK, let url = panel.url {
+            let pkg = packageURL
+            let html = HTML5Exporter.exportInteractiveHTML(
+                map: map,
+                layout: latestLayout,
+                theme: activeTheme,
+                evaluation: propertyEvaluation,
+                smartRules: smartRulesResult,
+                projectPlan: projectPlan
+            ) { fileName in
+                guard let pkg else { return nil }
+                return try? Data(contentsOf: MapPackageStore.assetURL(for: fileName, in: pkg))
+            }
+            do { try html.write(to: url, atomically: true, encoding: .utf8) }
+            catch { onError?("HTML5 export failed: \(error.localizedDescription)") }
         }
     }
 

@@ -3,6 +3,16 @@ import AppKit
 import Observation
 import PilotMapCore
 
+struct IncomingEmailCapturePayload: Identifiable, Equatable {
+    let id = UUID()
+    let conversationKey: String
+    let account: String
+    let subject: String
+    let fromName: String
+    let fromAddress: String
+    let messageIDHeader: String?
+}
+
 @MainActor
 @Observable
 final class LibraryManager {
@@ -12,6 +22,8 @@ final class LibraryManager {
     var entries: [LibraryMapEntry] = []
     var activeURL: URL?
     var lastError: String?
+    var pendingEmailCapture: IncomingEmailCapturePayload?
+    var showQuickCaptureSheet: Bool = false
 
     let document = MapDocumentController()
 
@@ -135,6 +147,23 @@ final class LibraryManager {
             mainWin.makeKeyAndOrderFront(nil)
         }
         let items = comps.queryItems ?? []
+        if comps.host?.lowercased() == "capture-email" {
+            let key = items.first(where: { $0.name == "key" })?.value ?? ""
+            let account = items.first(where: { $0.name == "account" })?.value ?? ""
+            let subject = items.first(where: { $0.name == "subject" })?.value ?? "Email"
+            let fromName = items.first(where: { $0.name == "fromName" })?.value ?? ""
+            let fromAddress = items.first(where: { $0.name == "fromAddress" })?.value ?? ""
+            let messageID = items.first(where: { $0.name == "messageID" })?.value
+            pendingEmailCapture = IncomingEmailCapturePayload(
+                conversationKey: key,
+                account: account,
+                subject: subject,
+                fromName: fromName,
+                fromAddress: fromAddress,
+                messageIDHeader: messageID
+            )
+            return
+        }
         let mapID = items.first(where: { $0.name == "map" })?.value.flatMap(UUID.init(uuidString:))
         let topicID = items.first(where: { $0.name == "topic" })?.value.flatMap(UUID.init(uuidString:))
         if let mapID, let topicID {
@@ -249,5 +278,60 @@ final class LibraryManager {
 
     func revealLibraryInFinder() {
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: libraryURL.path)
+    }
+
+    @discardableResult
+    func captureQuickNote(
+        title: String,
+        notes: String?,
+        linkURL: String?,
+        asTask: Bool,
+        targetMapURL: URL,
+        parentTopicID: UUID?
+    ) -> Bool {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let parsed = MindMapData.extractInlineTags(from: trimmed)
+
+        if targetMapURL.standardizedFileURL == activeURL?.standardizedFileURL {
+            let doc = document
+            let parentID = (parentTopicID.flatMap { doc.map.nodes[$0] != nil ? $0 : nil }) ?? doc.map.rootID
+            guard let created = doc.addChild(to: parentID, beginEdit: false) else { return false }
+            doc.commitEdit(created, newTitle: trimmed)
+            if let notes, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                doc.updateNotes(for: created, markdown: notes)
+            }
+            if let linkURL, !linkURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let titleHint = URL(string: linkURL)?.host ?? "Link"
+                doc.addWebLink(title: titleHint, urlString: linkURL, to: created)
+            }
+            if asTask {
+                doc.updateTask(TaskInfo(isDone: false, progress: 0), on: [created])
+            }
+            return true
+        }
+
+        do {
+            var map = try MapPackageStore.load(from: targetMapURL)
+            let parentID = (parentTopicID.flatMap { map.nodes[$0] != nil ? $0 : nil }) ?? map.rootID
+            guard let created = map.addChild(to: parentID, title: parsed.cleanTitle) else { return false }
+            for tag in parsed.tags { map.addTag(tag, to: [created]) }
+            if let notes, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                map.setNotes(notes, on: created)
+            }
+            if let linkURL, !linkURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let host = URL(string: linkURL)?.host ?? "Link"
+                map.addLink(TopicLink(title: host, urlString: linkURL, kind: .web), to: created)
+            }
+            if asTask {
+                map.setTask(TaskInfo(isDone: false, progress: 0), on: [created])
+            }
+            try MapPackageStore.save(map, to: targetMapURL)
+            updateEntryMeta(url: targetMapURL, meta: MapPackageMeta(from: map))
+            return true
+        } catch {
+            lastError = "Couldn't capture note: \(error.localizedDescription)"
+            return false
+        }
     }
 }

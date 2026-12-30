@@ -9,6 +9,7 @@ struct ActiveDocumentWorkbench: Identifiable {
     let nodeID: UUID
     let resolvedURL: URL
     let startInEditMode: Bool
+    var isOfflineSnapshot: Bool = false
 }
 
 // MARK: - Quick Look Preview (AppKit QLPreviewView)
@@ -123,12 +124,12 @@ struct DocumentWorkbenchSheet: View {
     @State private var xlsxLoaded: Bool = false
 
     private var ext: String { workbench.resolvedURL.pathExtension.lowercased() }
-    private var canEdit: Bool { DocumentLinkResolver.supportsInlineEditing(ext) }
+    private var canEdit: Bool { !workbench.isOfflineSnapshot && DocumentLinkResolver.supportsInlineEditing(ext) }
 
     init(workbench: ActiveDocumentWorkbench, packageURL: URL?) {
         self.workbench = workbench
         self.packageURL = packageURL
-        let canEditInitial = DocumentLinkResolver.supportsInlineEditing(workbench.resolvedURL.pathExtension)
+        let canEditInitial = !workbench.isOfflineSnapshot && DocumentLinkResolver.supportsInlineEditing(workbench.resolvedURL.pathExtension)
         self._mode = State(initialValue: (workbench.startInEditMode && canEditInitial) ? .edit : .preview)
     }
 
@@ -137,7 +138,10 @@ struct DocumentWorkbenchSheet: View {
             header
             Divider()
 
-            if let errorMessage {
+            if workbench.isOfflineSnapshot {
+                let captured = workbench.attachment.cachedPreviewCapturedAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "earlier"
+                banner(text: "Offline — viewing cached snapshot captured \(captured). Connect the drive to edit or open the original.", color: .orange) {}
+            } else if let errorMessage {
                 banner(text: errorMessage, color: .red) { self.errorMessage = nil }
             } else if let statusMessage {
                 banner(text: statusMessage, color: .green) { self.statusMessage = nil }

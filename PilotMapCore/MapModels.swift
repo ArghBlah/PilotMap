@@ -1142,6 +1142,9 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
     public var addedAt: Date
     public var displayWidth: Double?
     public var aspectRatio: Double?
+    // Phase L4: Cached offline preview snapshot for linked USB/network files
+    public var cachedPreviewRelativePath: String?
+    public var cachedPreviewCapturedAt: Date?
 
     public var resolvedWidth: Double {
         max(24.0, min(320.0, displayWidth ?? 38.0))
@@ -1167,7 +1170,9 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
         fileSizeBytes: Int64? = nil,
         addedAt: Date = Date(),
         displayWidth: Double? = nil,
-        aspectRatio: Double? = nil
+        aspectRatio: Double? = nil,
+        cachedPreviewRelativePath: String? = nil,
+        cachedPreviewCapturedAt: Date? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -1184,12 +1189,14 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
         self.addedAt = addedAt
         self.displayWidth = displayWidth
         self.aspectRatio = aspectRatio
+        self.cachedPreviewRelativePath = cachedPreviewRelativePath
+        self.cachedPreviewCapturedAt = cachedPreviewCapturedAt
     }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, storageMode, displayName, fileExtension, relativePath, externalPath
         case bookmarkBase64, volumeName, volumeKind, networkServerURL, fileSizeBytes, addedAt
-        case displayWidth, aspectRatio
+        case displayWidth, aspectRatio, cachedPreviewRelativePath, cachedPreviewCapturedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -1216,6 +1223,8 @@ public struct TopicAttachment: Codable, Equatable, Identifiable, Sendable {
         addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
         displayWidth = try c.decodeIfPresent(Double.self, forKey: .displayWidth)
         aspectRatio = try c.decodeIfPresent(Double.self, forKey: .aspectRatio)
+        cachedPreviewRelativePath = try c.decodeIfPresent(String.self, forKey: .cachedPreviewRelativePath)
+        cachedPreviewCapturedAt = try c.decodeIfPresent(Date.self, forKey: .cachedPreviewCapturedAt)
     }
 }
 

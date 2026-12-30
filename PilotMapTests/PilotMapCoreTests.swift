@@ -1400,4 +1400,141 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertEqual(reloaded.projectSettings.totalBudget, 2000)
         XCTAssertEqual(reloaded.nodes[t1]?.task?.assignees, ["Alex"])
     }
+
+    // MARK: - v1.6.0 Tests (Phase L4: Offline Previews, Outline/Office/HTML5 Exports & Sanitized Share)
+
+    func testOfflinePreviewSnapshotStorageAndPersistence() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapL4Snap-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (pkgURL, created) = try MapPackageStore.createNewMap(named: "Snapshots", in: tempDir)
+        var map = created
+        let nodeID = map.addChild(to: map.rootID, title: "USB Contract")!
+        var att = TopicAttachment(
+            kind: .document,
+            storageMode: .linked,
+            displayName: "contract.txt",
+            externalPath: "/Volumes/OfflineUSB/contract.txt",
+            volumeName: "OfflineUSB",
+            volumeKind: .usb
+        )
+        let rel = try MapPackageStore.savePreviewSnapshot(
+            data: Data("Offline snapshot body".utf8),
+            fileExtension: "txt",
+            attachmentID: att.id,
+            in: pkgURL
+        )
+        att.cachedPreviewRelativePath = rel
+        att.cachedPreviewCapturedAt = Date()
+        map.addAttachment(att, to: nodeID)
+
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        let loadedAtt = try XCTUnwrap(reloaded.nodes[nodeID]?.attachments.first)
+        XCTAssertEqual(loadedAtt.cachedPreviewRelativePath, rel)
+        XCTAssertNotNil(loadedAtt.cachedPreviewCapturedAt)
+
+        let snapURL = MapPackageStore.resolvePreviewSnapshot(relativePath: rel, in: pkgURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: snapURL.path))
+        XCTAssertEqual(try String(contentsOf: snapURL, encoding: .utf8), "Offline snapshot body")
+    }
+
+    func testOutlineExportersMarkdownPlainTextAndOPML() throws {
+        var map = MindMapData.blank(title: "Product Roadmap")
+        let b1 = map.addChild(to: map.rootID, title: "Phase 1")!
+        let t1 = map.addChild(to: b1, title: "Ship MVP")!
+        map.addTag("#launch", to: [t1])
+        map.setNotes("Remember QA pass & sign-off <final>.", on: t1)
+        map.setTask(TaskInfo(isDone: true, progress: 100), on: [t1])
+        map.addProperty(TopicProperty(name: "Budget", type: .currency, value: "1500"), to: t1)
+
+        let eval = FormulaEngine.evaluateAll(map: map)
+        let md = OutlineExporter.exportMarkdown(map: map, evaluation: eval)
+        XCTAssertTrue(md.contains("# Product Roadmap"))
+        XCTAssertTrue(md.contains("## Phase 1"))
+        XCTAssertTrue(md.contains("[x] Ship MVP #launch"))
+        XCTAssertTrue(md.contains("**Budget:** $1,500"))
+
+        let txt = OutlineExporter.exportPlainText(map: map, evaluation: eval)
+        XCTAssertTrue(txt.contains("Product Roadmap"))
+        XCTAssertTrue(txt.contains("[x] Ship MVP #launch"))
+
+        let opml = OutlineExporter.exportOPML(map: map, evaluation: eval)
+        XCTAssertTrue(opml.contains("<opml version=\"2.0\">"))
+        XCTAssertTrue(opml.contains("_complete=\"true\""))
+        XCTAssertTrue(opml.contains("&amp;"))
+        XCTAssertTrue(opml.contains("&lt;final&gt;"))
+    }
+
+    func testOfficeExportersDocxAndPptx() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapL4Office-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+        var map = MindMapData.blank(title: "Quarterly Review")
+        let b1 = map.addChild(to: map.rootID, title: "Revenue")!
+        let c1 = map.addChild(to: b1, title: "Q4 Target Hit")!
+        map.setNotes("Strong renewal rate across enterprise accounts.", on: c1)
+        map.addProperty(TopicProperty(name: "Amount", type: .currency, value: "250000"), to: c1)
+        let eval = FormulaEngine.evaluateAll(map: map)
+
+        let docxURL = tempDir.appendingPathComponent("Review.docx")
+        try OfficeExporter.exportDocx(map: map, evaluation: eval, to: docxURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: docxURL.path))
+        // Verify valid docx XML round-trip with existing OfficeDocumentCodec
+        let parsedDocx = try OfficeDocumentCodec.loadDocx(from: docxURL)
+        XCTAssertTrue(parsedDocx.paragraphs.contains { $0.text.contains("Quarterly Review") })
+        XCTAssertTrue(parsedDocx.paragraphs.contains { $0.text.contains("Q4 Target Hit") })
+
+        let pptxURL = tempDir.appendingPathComponent("Review.pptx")
+        try OfficeExporter.exportPptx(map: map, evaluation: eval, to: pptxURL)
+        let pptxSize = (try FileManager.default.attributesOfItem(atPath: pptxURL.path)[.size] as? Int64) ?? 0
+        XCTAssertGreaterThan(pptxSize, 1500)
+    }
+
+    func testInteractiveHTML5Exporter() throws {
+        var map = MindMapData.blank(title: "HTML5 Demo")
+        let child = map.addChild(to: map.rootID, title: "Interactive Node")!
+        map.setNotes("Searchable note payload", on: child)
+        let layout = LayoutEngine.computeLayout(for: map)
+        let html = HTML5Exporter.exportInteractiveHTML(map: map, layout: layout, theme: .classic)
+        XCTAssertTrue(html.contains("<!DOCTYPE html>"))
+        XCTAssertTrue(html.contains("<svg"))
+        XCTAssertTrue(html.contains("Interactive Node"))
+        XCTAssertTrue(html.contains("Searchable note payload"))
+        XCTAssertFalse(html.contains("https://cdn"))
+    }
+
+    func testPrivateSanitizedExportStrippingAndRedaction() throws {
+        var map = MindMapData.blank(title: "Client Plan")
+        let pub = map.addChild(to: map.rootID, title: "Contact alice@example.com or 555-867-5309")!
+        let priv = map.addChild(to: map.rootID, title: "Internal Pricing")!
+        map.addTag("#confidential", to: [priv])
+        map.addEmail(EmbeddedEmailRef(conversationKey: "k1", subject: "Secret Thread"), to: pub)
+        map.addAttachment(TopicAttachment(displayName: "private.pdf"), to: pub)
+        map.setTask(TaskInfo(fixedCost: 500, budget: 1000, actualCost: 450), on: [pub])
+        map.projectSettings.totalBudget = 5000
+
+        var opts = SanitizeOptions()
+        opts.stripCostsAndBudget = true
+        let (clean, summary) = MapSanitizer.sanitize(map, options: opts)
+
+        XCTAssertEqual(summary.removedBranches, 1)
+        XCTAssertEqual(summary.removedEmails, 1)
+        XCTAssertEqual(summary.removedAttachments, 1)
+        XCTAssertEqual(summary.redactedStrings, 2)
+        XCTAssertNil(clean.nodes[priv])
+        XCTAssertNotNil(clean.nodes[pub])
+        XCTAssertTrue(clean.nodes[pub]?.emails.isEmpty == true)
+        XCTAssertTrue(clean.nodes[pub]?.attachments.isEmpty == true)
+        XCTAssertNil(clean.nodes[pub]?.task?.fixedCost)
+        XCTAssertNil(clean.projectSettings.totalBudget)
+        XCTAssertTrue(clean.nodes[pub]?.title.contains("[email redacted]") == true)
+        XCTAssertTrue(clean.nodes[pub]?.title.contains("[phone redacted]") == true)
+        // Original map untouched
+        XCTAssertNotNil(map.nodes[priv])
+        XCTAssertEqual(map.nodes[pub]?.emails.count, 1)
+    }
 }

@@ -654,8 +654,9 @@ final class MapCanvasRenderer {
                     ctx.fillPath()
                     ctx.addPath(clip)
                     ctx.clip()
-                    let thumb = AttachmentThumbnailCache.shared.thumbnail(for: att, resolvedURL: avail.url)
-                    drawAspectFit(image: thumb, in: tr, alpha: avail.isAvailable ? 1.0 : 0.45)
+                    let cachedURL = avail.isAvailable ? nil : DocumentLinkResolver.cachedPreviewURL(for: att, packageURL: packageURL)
+                    let thumb = AttachmentThumbnailCache.shared.thumbnail(for: att, resolvedURL: avail.url, cachedPreviewURL: cachedURL)
+                    drawAspectFit(image: thumb, in: tr, alpha: (avail.isAvailable || cachedURL != nil) ? 1.0 : 0.45)
                     ctx.restoreGState()
 
                     ctx.addPath(clip)

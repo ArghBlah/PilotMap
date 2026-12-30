@@ -1,6 +1,8 @@
 import Foundation
 import AppKit
 import UniformTypeIdentifiers
+import QuickLookThumbnailing
+import PDFKit
 import PilotMapCore
 
 enum DocumentAvailability: Equatable {
@@ -268,6 +270,76 @@ enum DocumentLinkResolver {
 
     static func supportsInlineEditing(_ ext: String) -> Bool {
         isEditableTextExtension(ext) || isEditableRTFExtension(ext) || isEditableCSVExtension(ext) || isDocxExtension(ext) || isXlsxExtension(ext)
+    }
+
+    // MARK: - Cached Offline Preview Snapshots (7.8)
+
+    static func cachedPreviewURL(for attachment: TopicAttachment, packageURL: URL?) -> URL? {
+        guard let packageURL, let rel = attachment.cachedPreviewRelativePath, !rel.isEmpty else {
+            return nil
+        }
+        let url = MapPackageStore.resolvePreviewSnapshot(relativePath: rel, in: packageURL)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static func captureOfflinePreview(
+        for attachment: TopicAttachment,
+        resolvedURL: URL,
+        packageURL: URL
+    ) async -> (relativePath: String, capturedAt: Date)? {
+        guard attachment.kind != .folder else { return nil }
+        let ext = attachment.fileExtension.lowercased()
+
+        // 1. Plain text / markdown / CSV: save compact text snapshot (up to 64 KB)
+        if isEditableTextExtension(ext) || isEditableCSVExtension(ext),
+           let data = try? Data(contentsOf: resolvedURL), !data.isEmpty {
+            let capped = data.prefix(65_536)
+            if let rel = try? MapPackageStore.savePreviewSnapshot(data: Data(capped), fileExtension: ext.isEmpty ? "txt" : ext, attachmentID: attachment.id, in: packageURL) {
+                return (rel, Date())
+            }
+        }
+
+        // 2. Quick Look high-res thumbnail snapshot (PNG up to 1024x1024)
+        let req = QLThumbnailGenerator.Request(
+            fileAt: resolvedURL,
+            size: CGSize(width: 1024, height: 1024),
+            scale: 1.0,
+            representationTypes: .thumbnail
+        )
+        let cgImage: CGImage? = await withCheckedContinuation { cont in
+            QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { rep, _ in
+                cont.resume(returning: rep?.cgImage)
+            }
+        }
+        if let cg = cgImage {
+            let bitmap = NSBitmapImageRep(cgImage: cg)
+            if let png = bitmap.representation(using: .png, properties: [:]),
+               let rel = try? MapPackageStore.savePreviewSnapshot(data: png, fileExtension: "png", attachmentID: attachment.id, in: packageURL) {
+                return (rel, Date())
+            }
+        }
+
+        // 3. Fallback: PDF first page or direct image resize
+        if ext == "pdf", let pdf = PDFDocument(url: resolvedURL), let page = pdf.page(at: 0) {
+            let img = page.thumbnail(of: CGSize(width: 1024, height: 1024), for: .mediaBox)
+            if let tiff = img.tiffRepresentation,
+               let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]),
+               let rel = try? MapPackageStore.savePreviewSnapshot(data: png, fileExtension: "png", attachmentID: attachment.id, in: packageURL) {
+                return (rel, Date())
+            }
+        }
+
+        if UTType(filenameExtension: ext)?.conforms(to: .image) == true,
+           let img = NSImage(contentsOf: resolvedURL),
+           let tiff = img.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]),
+           let rel = try? MapPackageStore.savePreviewSnapshot(data: png, fileExtension: "png", attachmentID: attachment.id, in: packageURL) {
+            return (rel, Date())
+        }
+
+        return nil
     }
 }
 

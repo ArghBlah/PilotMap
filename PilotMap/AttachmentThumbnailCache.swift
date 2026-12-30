@@ -22,8 +22,9 @@ final class AttachmentThumbnailCache {
         inFlight.removeAll()
     }
 
-    func thumbnail(for attachment: TopicAttachment, resolvedURL: URL?) -> NSImage {
-        guard let url = resolvedURL else {
+    func thumbnail(for attachment: TopicAttachment, resolvedURL: URL?, cachedPreviewURL: URL? = nil) -> NSImage {
+        let effectiveURL = resolvedURL ?? cachedPreviewURL
+        guard let url = effectiveURL else {
             return DocumentLinkResolver.icon(for: attachment, resolvedURL: nil)
         }
 

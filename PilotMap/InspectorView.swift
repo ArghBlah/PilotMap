@@ -751,9 +751,11 @@ private struct FilesInspectorTab: View {
         let isOffline = !avail.isAvailable
         let canInlineEdit = resolvedURL != nil && DocumentLinkResolver.supportsInlineEditing(att.fileExtension)
 
+        let cachedPreview = isOffline ? DocumentLinkResolver.cachedPreviewURL(for: att, packageURL: controller.packageURL) : nil
+
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(nsImage: AttachmentThumbnailCache.shared.thumbnail(for: att, resolvedURL: resolvedURL))
+                Image(nsImage: AttachmentThumbnailCache.shared.thumbnail(for: att, resolvedURL: resolvedURL, cachedPreviewURL: cachedPreview))
                     .resizable()
                     .scaledToFill()
                     .frame(width: 28, height: 28)
@@ -831,6 +833,9 @@ private struct FilesInspectorTab: View {
                             Button("Copy into Map (Embed)") {
                                 controller.convertAttachmentToEmbedded(att, on: node.id)
                             }
+                            Button(att.cachedPreviewRelativePath != nil ? "Refresh Offline Snapshot" : "Cache Offline Snapshot") {
+                                controller.refreshOfflinePreview(for: att.id, on: node.id)
+                            }
                         }
                         if att.storageMode == .linked {
                             Button("Relocate Link…") {
@@ -849,10 +854,19 @@ private struct FilesInspectorTab: View {
                 }
 
             case .offlineVolume(let name, _, let serverURL):
-                Text("Drive “\(name)” is currently offline.")
+                Text(cachedPreview != nil ? "Drive “\(name)” is offline — cached snapshot available." : "Drive “\(name)” is currently offline.")
                     .font(.caption2)
                     .foregroundStyle(.orange)
                 HStack(spacing: 6) {
+                    if let cachedPreview {
+                        Button {
+                            controller.activeWorkbench = ActiveDocumentWorkbench(attachment: att, nodeID: node.id, resolvedURL: cachedPreview, startInEditMode: false, isOfflineSnapshot: true)
+                        } label: {
+                            Label("View Snapshot", systemImage: "eye").font(.caption2)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
                     if let serverURL {
                         Button("Reconnect Share") {
                             DocumentLinkResolver.reconnectShare(serverURL)

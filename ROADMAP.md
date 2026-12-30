@@ -3,12 +3,12 @@
 **Target Platforms:** macOS (now) · iPhone (Phase L5)  
 **Project Folder:** `/Users/eriksr/Documents/GitHub/PilotMap`  
 **GitHub Repository:** https://github.com/ArghBlah/PilotMap (private, tagged releases)  
-**Current Version:** `v1.5.0` (Build `11`) — *Ready for testing*  
+**Current Version:** `v1.6.0` (Build `12`) — *Ready for testing*  
 **Ready-to-Launch Build:** `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*
 
 > **Overall progress:** 81 features selected (38 V1 + 43 Later), 13 skipped out of 94.  
-> **Completed:** **67 / 81** (all 38 V1 features + Phases L1–L3).  
-> **Remaining:** **14** features across Phases L4–L5.
+> **Completed:** **74 / 81** (all 38 V1 features + Phases L1–L4).  
+> **Remaining:** **7** features in Phase L5.
 
 ---
 
@@ -120,7 +120,7 @@
 - Replaced the **Roll-Up** quick-add and formula **Insert…** menus inside the **Data** Inspector tab with stable downward popovers
 - Widened the top toolbar 5-icon View switcher pill (`170pt` → `230pt`) so all 5 view icons have comfortable, even breathing room on both ends
 
-### ✅ `v1.5.0` — Phase L3: Advanced Project Planning & Gantt *(Current)*
+### ✅ `v1.5.0` — Phase L3: Advanced Project Planning & Gantt
 - `5.2` **Gantt Chart View** — synchronized task outline + interactive timeline (`⌥⌘G`), Day / Week / Month zoom, weekend shading, Today line, drag bars to reschedule, drag right edge to resize duration, summary bracket bars, milestone diamonds, dependency arrows, and live KPI pills
 - `6.2` **Automatic Task Roll-Ups** — bottom-up date spans, duration-weighted progress %, completed counts, effort hours, labor/fixed/actual cost, and budget roll-ups displayed right on parent topics, the Tasks Inspector, and Gantt summary rows
 - `6.3` **Task Dependencies** — `FS` / `SS` / `FF` / `SF` links with lag days, cycle prevention, violation alerts, dangling-link cleanup on delete, and 1-click **Auto-Schedule**
@@ -129,20 +129,21 @@
 - `6.6` **Project Cost & Budget Tracking** — auto-calculated labor cost + fixed cost vs. actual spent & budget caps (per task and project-wide) with over-budget warnings and a breakdown table
 - `6.7` **Milestones** — toggle any task into a gold/green diamond milestone (`◆`) with 0-day duration across the Mind Map canvas, Gantt chart, and Map Index
 
+### ✅ `v1.6.0` — App Icon & Phase L4: Extended Capture, Previews & Exports *(Current)*
+- **Custom macOS App Icon** — midnight-indigo compass-star hub with five glowing mind-map branches, packaged across all standard macOS icon sizes (`AppIcon.icns`)
+- `7.8` **Cached Offline Preview Snapshots** — automatically captures and saves offline preview snapshots for linked USB/network files inside each map's `previews/` folder (text/CSV snippets, thumbnails, PDF first pages, and images) with read-only **View Snapshot** when drives are disconnected and **Refresh Offline Snapshot** when online
+- `8.7` **"Send to PilotMap…" Action Inside PilotMail** — right-click any email in PilotMail's message list or thread view (or use the message action menu) to send it straight into PilotMap via `pilotmap://capture-email` and pick the target map & parent topic *(requires rebuilding PilotMail)*
+- `8.8` **Global Quick Capture / Menu Bar Clipper** — menu bar PilotMap icon and **Topic → Quick Capture…** (`⇧⌘K`) popover to jot down ideas, paste links, add `#tags`/`@people`, mark as a task, and send directly to any map and parent topic
+- `9.2` **Export to Markdown, Plain Text & OPML Outline** — new **File → Export** options producing clean indented outlines compatible with editors and other mind-mapping tools
+- `9.3` **Export to Microsoft Word (`.docx`) & PowerPoint (`.pptx`)** — generates native Word outline documents and 16:9 PowerPoint slide decks (title slide + one slide per main branch)
+- `9.5` **Interactive HTML5 Map Export** — saves a self-contained single `.html` file with zoom/pan, Map/Outline toggle, live search, and a topic details drawer (no internet connection required)
+- `9.8` **Private / Sanitized Share Export** (`⌥⌘E`) — exports a clean copy of your map while leaving the original untouched, letting you strip emails, mail folders, attachments, calendar events, notes, properties, or costs, exclude tagged private branches, and redact email addresses and phone numbers
+
 ---
 
-## Remaining Post-V1 Roadmap (14 Features)
+## Remaining Post-V1 Roadmap (7 Features)
 
-### ⏭️ Phase L4 — Extended Capture, Previews & Exports *(Next Up)*
-- `7.8` Cached Offline Preview Snapshots for Linked Network/USB Files
-- `8.7` "Send to Mind Map" Action Inside PilotMail
-- `8.8` Global Quick Capture / Menu Bar Clipper
-- `9.2` Export to Markdown, Plain Text & OPML Outline
-- `9.3` Export to Microsoft Word (`.docx`) & PowerPoint (`.pptx`)
-- `9.5` Interactive HTML5 Map Export
-- `9.8` Private / Sanitized Share Export
-
-### Phase L5 — Dropbox Sync & iPhone Companion App
+### ⏭️ Phase L5 — Dropbox Sync & iPhone Companion App *(Next Up)*
 - `10.1` Dropbox Sync for Map Folders & Embedded Files (matching PilotMail's sync)
 - `10.2` iPhone App — View & Navigate Maps (Canvas + Outline)
 - `10.3` iPhone App — Edit Topics, Notes & Check Off To-Dos
