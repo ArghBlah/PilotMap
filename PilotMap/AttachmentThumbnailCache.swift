@@ -12,23 +12,60 @@ extension Notification.Name {
 final class AttachmentThumbnailCache {
     static let shared = AttachmentThumbnailCache()
 
-    private let cache: NSCache<NSString, NSImage> = {
-        let c = NSCache<NSString, NSImage>()
-        c.countLimit = 200
-        c.totalCostLimit = 64 * 1024 * 1024
-        return c
-    }()
+    private struct CacheEntry {
+        let image: NSImage
+        let cost: Int
+    }
+
+    private let maxEntries = 200
+    private let maxTotalBytes = 128 * 1024 * 1024
+    private var entries: [String: CacheEntry] = [:]
+    private var lruOrder: [String] = []
+    private var totalBytes: Int = 0
     private var inFlight: Set<String> = []
+    private var failedKeys: Set<String> = []
     private var notifyTask: Task<Void, Never>?
     private let generator = QLThumbnailGenerator.shared
 
     private init() {}
 
     func clear() {
-        cache.removeAllObjects()
+        entries.removeAll()
+        lruOrder.removeAll()
+        totalBytes = 0
         inFlight.removeAll()
+        failedKeys.removeAll()
         notifyTask?.cancel()
         notifyTask = nil
+    }
+
+    private func cachedImage(for key: String) -> NSImage? {
+        guard let entry = entries[key] else { return nil }
+        touchLRU(key)
+        return entry.image
+    }
+
+    private func storeImage(_ image: NSImage, cost: Int, for key: String) {
+        if let existing = entries[key] {
+            totalBytes -= existing.cost
+        }
+        entries[key] = CacheEntry(image: image, cost: cost)
+        totalBytes += cost
+        touchLRU(key)
+
+        while (entries.count > maxEntries || totalBytes > maxTotalBytes) && lruOrder.count > 1 {
+            let oldestKey = lruOrder.removeFirst()
+            if let removed = entries.removeValue(forKey: oldestKey) {
+                totalBytes -= removed.cost
+            }
+        }
+    }
+
+    private func touchLRU(_ key: String) {
+        if let idx = lruOrder.firstIndex(of: key) {
+            lruOrder.remove(at: idx)
+        }
+        lruOrder.append(key)
     }
 
     func thumbnail(for attachment: TopicAttachment, resolvedURL: URL?, cachedPreviewURL: URL? = nil) -> NSImage {
@@ -38,8 +75,12 @@ final class AttachmentThumbnailCache {
         }
 
         let key = "\(attachment.id.uuidString)|\(url.path)"
-        if let cached = cache.object(forKey: key as NSString) {
+        if let cached = cachedImage(for: key) {
             return cached
+        }
+
+        if failedKeys.contains(key) {
+            return DocumentLinkResolver.icon(for: attachment, resolvedURL: url)
         }
 
         if !inFlight.contains(key) {
@@ -57,8 +98,10 @@ final class AttachmentThumbnailCache {
                     if let cgImg {
                         let cost = cgImg.bytesPerRow * cgImg.height
                         let nsImg = NSImage(cgImage: cgImg, size: NSSize(width: cgImg.width, height: cgImg.height))
-                        self.cache.setObject(nsImg, forKey: key as NSString, cost: cost)
+                        self.storeImage(nsImg, cost: cost, for: key)
                         self.scheduleThumbnailNotification()
+                    } else {
+                        self.failedKeys.insert(key)
                     }
                 }
             } else {
@@ -69,16 +112,27 @@ final class AttachmentThumbnailCache {
                     representationTypes: .thumbnail
                 )
                 generator.generateBestRepresentation(for: req) { [weak self] rep, _ in
-                    // Extract Sendable CGImage before hopping back to @MainActor.
-                    let cgImg = rep?.cgImage
+                    // Extract Sendable CGImage and downsample oversized QuickLook images (e.g. spreadsheets/PDFs)
+                    // before hopping back to @MainActor so cache limits never trigger eviction ping-pong.
+                    let rawCGImage = rep?.cgImage
                     Task { @MainActor in
+                        let cgImg: CGImage?
+                        if let rawCGImage {
+                            cgImg = await Task.detached(priority: .userInitiated) {
+                                Self.downsampleCGImage(rawCGImage, maxPixelSize: 640)
+                            }.value
+                        } else {
+                            cgImg = nil
+                        }
                         guard let self else { return }
                         self.inFlight.remove(key)
                         if let cgImg {
                             let cost = cgImg.bytesPerRow * cgImg.height
                             let nsImg = NSImage(cgImage: cgImg, size: NSSize(width: cgImg.width, height: cgImg.height))
-                            self.cache.setObject(nsImg, forKey: key as NSString, cost: cost)
+                            self.storeImage(nsImg, cost: cost, for: key)
                             self.scheduleThumbnailNotification()
+                        } else {
+                            self.failedKeys.insert(key)
                         }
                     }
                 }
@@ -96,6 +150,32 @@ final class AttachmentThumbnailCache {
             self.notifyTask = nil
             NotificationCenter.default.post(name: .pilotMapThumbnailDidLoad, object: nil)
         }
+    }
+
+    private nonisolated static func downsampleCGImage(_ image: CGImage, maxPixelSize: Int) -> CGImage {
+        let maxDim = max(image.width, image.height)
+        guard maxDim > maxPixelSize, maxDim > 0 else { return image }
+
+        let scale = Double(maxPixelSize) / Double(maxDim)
+        let targetW = max(1, Int((Double(image.width) * scale).rounded()))
+        let targetH = max(1, Int((Double(image.height) * scale).rounded()))
+
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        return ctx.makeImage() ?? image
     }
 
     private nonisolated static func downsampleImage(at url: URL, maxPixelSize: Int) -> CGImage? {

@@ -150,7 +150,7 @@ struct QuickCapturePopoverView: View {
             if !isSheet {
                 Divider()
                 HStack {
-                    Text("PilotMap v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.1")")
+                    Text("PilotMap v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.2")")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                     Spacer()

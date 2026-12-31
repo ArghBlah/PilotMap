@@ -169,6 +169,9 @@
 - **Automatic Silent Pairing Between PilotMap & PilotMail** — macOS privacy protections prevented PilotMap from reading PilotMail's secret passcode file inside PilotMail's sandboxed folder (causing `error -1011` when sending emails and leaving new to-dos stuck at *"Waiting for PilotMail"*). PilotMail now hands the secret passcode to PilotMap automatically and silently behind the scenes, and PilotMap saves it in its own private folder so emails and to-dos sync seamlessly *(requires rebuilding PilotMail)*
 - **Extra Local-Connection Safety** — PilotMail now also blocks `OPTIONS`, browser referrer/fetch headers, and unexpected `Host` headers on its local connection
 
+### ✅ `v1.8.2` — Spreadsheet Thumbnail Flicker Fix
+- **Fixed Rapid Thumbnail Flickering** — attaching two or more spreadsheets (or other large preview files) could cause their thumbnails to rapidly flicker back and forth between the preview and the file icon because oversized macOS QuickLook previews caused the cache to keep evicting each other. Thumbnails are now automatically scaled to a crisp compact size in the background and stored in a stable LRU cache, with failed previews remembered so they never loop
+
 ---
 
 ## Remaining Post-V1 Roadmap (0 Features)
