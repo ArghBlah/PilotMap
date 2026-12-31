@@ -805,6 +805,183 @@ public struct ProjectSettings: Codable, Equatable, Sendable {
 
 // MARK: - Tasks, Attachments, Links, Boundaries & Relationships
 
+public struct TaskRepeatRule: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Identifiable, Sendable {
+        case daily = "Every day"
+        case everyNDays = "Every few days"
+        case weekly = "On certain weekdays"
+        case monthlyNth = "Certain weeks of the month"
+        case monthlyDays = "Certain days of the month"
+        public var id: String { rawValue }
+    }
+
+    public var kind: Kind
+    public var interval: Int
+    public var weekdays: Set<Int>       // 1 = Sunday ... 7 = Saturday
+    public var ordinals: Set<Int>       // 1st...4th, and -1 = last
+    public var monthDays: Set<Int>      // 1...31
+    public var anchor: Date
+    public var fromLastDone: Bool
+
+    public init(
+        kind: Kind = .daily,
+        interval: Int = 1,
+        weekdays: Set<Int> = [],
+        ordinals: Set<Int> = [],
+        monthDays: Set<Int> = [],
+        anchor: Date = Calendar.current.startOfDay(for: Date()),
+        fromLastDone: Bool = false
+    ) {
+        self.kind = kind
+        self.interval = max(1, interval)
+        self.weekdays = weekdays
+        self.ordinals = ordinals
+        self.monthDays = monthDays
+        self.anchor = anchor
+        self.fromLastDone = fromLastDone
+    }
+
+    public static var daily: TaskRepeatRule { TaskRepeatRule(kind: .daily) }
+
+    public static func everyNDays(_ n: Int, fromLastDone: Bool = false) -> TaskRepeatRule {
+        TaskRepeatRule(kind: n == 1 ? .daily : .everyNDays, interval: max(1, n), fromLastDone: fromLastDone)
+    }
+
+    public static func weekly(_ days: Set<Int>, everyNWeeks: Int = 1) -> TaskRepeatRule {
+        TaskRepeatRule(kind: .weekly, interval: max(1, everyNWeeks), weekdays: days)
+    }
+
+    public static func monthlyDays(_ days: Set<Int>) -> TaskRepeatRule {
+        TaskRepeatRule(kind: .monthlyDays, monthDays: days)
+    }
+
+    public static func monthlyNth(ordinals: Set<Int>, weekdays: Set<Int>) -> TaskRepeatRule {
+        TaskRepeatRule(kind: .monthlyNth, weekdays: weekdays, ordinals: ordinals)
+    }
+
+    public func occurs(on day: Date, lastDone: Date? = nil, calendar cal: Calendar = .current) -> Bool {
+        let d = cal.startOfDay(for: day)
+        let weekday = cal.component(.weekday, from: d)
+        switch kind {
+        case .daily:
+            return true
+        case .everyNDays:
+            let n = max(1, interval)
+            if fromLastDone, let last = lastDone {
+                let since = cal.dateComponents([.day], from: cal.startOfDay(for: last), to: d).day ?? 0
+                return since >= n
+            }
+            let diff = cal.dateComponents([.day], from: cal.startOfDay(for: anchor), to: d).day ?? 0
+            return diff >= 0 ? diff % n == 0 : (-diff) % n == 0
+        case .weekly:
+            guard weekdays.contains(weekday) else { return false }
+            let n = max(1, interval)
+            if n == 1 { return true }
+            let startWeek = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
+            let thisWeek = cal.dateInterval(of: .weekOfYear, for: d)?.start ?? d
+            let weeks = (cal.dateComponents([.day], from: startWeek, to: thisWeek).day ?? 0) / 7
+            return weeks % n == 0
+        case .monthlyNth:
+            guard weekdays.contains(weekday) else { return false }
+            let dayOfMonth = cal.component(.day, from: d)
+            let nth = (dayOfMonth - 1) / 7 + 1
+            let daysInMonth = cal.range(of: .day, in: .month, for: d)?.count ?? 30
+            let isLast = dayOfMonth + 7 > daysInMonth
+            return ordinals.contains(nth) || (isLast && ordinals.contains(-1))
+        case .monthlyDays:
+            let dayOfMonth = cal.component(.day, from: d)
+            let daysInMonth = cal.range(of: .day, in: .month, for: d)?.count ?? 30
+            return monthDays.contains(dayOfMonth) || (dayOfMonth == daysInMonth && monthDays.contains { $0 > daysInMonth })
+        }
+    }
+
+    public func next(onOrAfter from: Date, lastDone: Date? = nil, calendar cal: Calendar = .current) -> Date? {
+        var d = cal.startOfDay(for: from)
+        for _ in 0..<400 {
+            if occurs(on: d, lastDone: lastDone, calendar: cal) { return d }
+            guard let nextDay = cal.date(byAdding: .day, value: 1, to: d) else { return nil }
+            d = nextDay
+        }
+        return nil
+    }
+
+    public func next(after day: Date, lastDone: Date? = nil, calendar cal: Calendar = .current) -> Date? {
+        guard let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: day)) else { return nil }
+        return next(onOrAfter: tomorrow, lastDone: lastDone, calendar: cal)
+    }
+
+    public func nextDueDate(
+        after base: Date,
+        timeSource: Date? = nil,
+        now: Date = Date(),
+        calendar cal: Calendar = .current
+    ) -> Date? {
+        guard let nextDay = next(after: base, lastDone: now, calendar: cal) else { return nil }
+        let comps = timeSource.map { cal.dateComponents([.hour, .minute], from: $0) }
+        let hour = comps?.hour ?? 9
+        let minute = comps?.minute ?? 0
+        return cal.date(bySettingHour: hour, minute: minute, second: 0, of: nextDay) ?? nextDay
+    }
+
+    public var summary: String {
+        let names = Calendar.current.weekdaySymbols
+        func formatDays(_ s: Set<Int>) -> String {
+            let sorted = s.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }
+            let daySet = Set(sorted)
+            if daySet == [2, 3, 4, 5, 6] { return "Weekdays" }
+            if daySet == [1, 7] { return "Weekends" }
+            let mapped = sorted.compactMap { ($0 >= 1 && $0 <= 7) ? names[$0 - 1] : nil }
+            return Self.formatList(mapped)
+        }
+        switch kind {
+        case .daily:
+            return "Every day"
+        case .everyNDays:
+            let base = interval == 2 ? "Every other day" : "Every \(interval) days"
+            return fromLastDone ? "\(base) after done" : base
+        case .weekly:
+            if weekdays.isEmpty { return "Pick weekdays" }
+            let daysText = formatDays(weekdays)
+            if interval == 1 {
+                if weekdays == [2, 3, 4, 5, 6] || weekdays == [1, 7] {
+                    return daysText
+                }
+                return "Every \(daysText)"
+            }
+            if interval == 2 {
+                return "Every 2 weeks on \(daysText)"
+            }
+            return "Every \(interval) weeks on \(daysText)"
+        case .monthlyNth:
+            if weekdays.isEmpty || ordinals.isEmpty { return "Pick weeks & weekdays" }
+            let ords = ordinals.sorted { ($0 == -1 ? 9 : $0) < ($1 == -1 ? 9 : $1) }.map { Self.ordinal($0) }
+            return "The \(Self.formatList(ords)) \(formatDays(weekdays))"
+        case .monthlyDays:
+            if monthDays.isEmpty { return "Pick days" }
+            return "Monthly on the \(Self.formatList(monthDays.sorted().map { Self.ordinal($0) }))"
+        }
+    }
+
+    public static func ordinal(_ n: Int) -> String {
+        if n == -1 { return "last" }
+        let suffix: String
+        switch n % 100 {
+        case 11, 12, 13: suffix = "th"
+        default: suffix = [1: "st", 2: "nd", 3: "rd"][n % 10] ?? "th"
+        }
+        return "\(n)\(suffix)"
+    }
+
+    private static func formatList(_ items: [String]) -> String {
+        switch items.count {
+        case 0: return ""
+        case 1: return items[0]
+        case 2: return "\(items[0]) & \(items[1])"
+        default: return items.dropLast().joined(separator: ", ") + " & " + (items.last ?? "")
+        }
+    }
+}
+
 public struct TaskInfo: Codable, Equatable, Sendable {
     public var isDone: Bool
     public var priority: Int?
@@ -824,6 +1001,9 @@ public struct TaskInfo: Codable, Equatable, Sendable {
     public var fixedCost: Double?
     public var budget: Double?
     public var actualCost: Double?
+    // v1.9.0 ongoing / recurring to-do fields
+    public var repeatRule: TaskRepeatRule?
+    public var lastCompletedAt: Date?
 
     public init(
         isDone: Bool = false,
@@ -842,7 +1022,9 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         dependencies: [TaskDependency] = [],
         fixedCost: Double? = nil,
         budget: Double? = nil,
-        actualCost: Double? = nil
+        actualCost: Double? = nil,
+        repeatRule: TaskRepeatRule? = nil,
+        lastCompletedAt: Date? = nil
     ) {
         self.isDone = isDone
         self.priority = priority
@@ -861,11 +1043,14 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         self.fixedCost = fixedCost
         self.budget = budget
         self.actualCost = actualCost
+        self.repeatRule = repeatRule
+        self.lastCompletedAt = lastCompletedAt
     }
 
     enum CodingKeys: String, CodingKey {
         case isDone, priority, progress, startDate, dueDate, pilotMailTodoID, pilotMailTodoTitle, syncWithPilotMail, notes
         case isMilestone, durationDays, effortHours, assignees, dependencies, fixedCost, budget, actualCost
+        case repeatRule, lastCompletedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -887,6 +1072,8 @@ public struct TaskInfo: Codable, Equatable, Sendable {
         fixedCost = try c.decodeIfPresent(Double.self, forKey: .fixedCost)
         budget = try c.decodeIfPresent(Double.self, forKey: .budget)
         actualCost = try c.decodeIfPresent(Double.self, forKey: .actualCost)
+        repeatRule = try c.decodeIfPresent(TaskRepeatRule.self, forKey: .repeatRule)
+        lastCompletedAt = try c.decodeIfPresent(Date.self, forKey: .lastCompletedAt)
     }
 }
 
@@ -1778,6 +1965,7 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
     public var tags: [String]
     public var subLayout: MapLayoutKind?
     public var properties: [TopicProperty]
+    public var customWidth: Double?
 
     public init(
         id: UUID = UUID(),
@@ -1803,7 +1991,8 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         floatingOrigin: Point2D? = nil,
         tags: [String] = [],
         subLayout: MapLayoutKind? = nil,
-        properties: [TopicProperty] = []
+        properties: [TopicProperty] = [],
+        customWidth: Double? = nil
     ) {
         self.id = id
         self.parentID = parentID
@@ -1829,13 +2018,14 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         self.tags = tags
         self.subLayout = subLayout
         self.properties = properties
+        self.customWidth = customWidth
     }
 
     enum CodingKeys: String, CodingKey {
         case id, parentID, childIDs, title, isCollapsed, side, branchColorIndex
         case manualOffset, style, image, notesMarkdown, task, icons, attachments, links
         case emails, mailFolders, calendarEvents
-        case isCallout, isSummary, floatingOrigin, tags, subLayout, properties
+        case isCallout, isSummary, floatingOrigin, tags, subLayout, properties, customWidth
     }
 
     public init(from decoder: Decoder) throws {
@@ -1864,6 +2054,7 @@ public struct TopicNode: Codable, Equatable, Identifiable, Sendable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         subLayout = try c.decodeIfPresent(MapLayoutKind.self, forKey: .subLayout)
         properties = try c.decodeIfPresent([TopicProperty].self, forKey: .properties) ?? []
+        customWidth = try c.decodeIfPresent(Double.self, forKey: .customWidth)
     }
 }
 

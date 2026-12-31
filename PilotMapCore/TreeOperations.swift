@@ -645,15 +645,58 @@ extension MindMapData {
         if changed { modifiedAt = Date() }
     }
 
-    public mutating func toggleTaskDone(on id: UUID) {
+    public mutating func setCustomWidth(_ width: Double?, on ids: Set<UUID>) {
+        var changed = false
+        let clamped = width.map { max(80.0, min(900.0, $0)) }
+        for id in ids {
+            guard var node = nodes[id] else { continue }
+            if node.customWidth != clamped {
+                node.customWidth = clamped
+                nodes[id] = node
+                changed = true
+            }
+        }
+        if changed { modifiedAt = Date() }
+    }
+
+    public mutating func toggleTaskDone(on id: UUID, now: Date = Date(), calendar cal: Calendar = .current) {
         guard var node = nodes[id] else { return }
         if var task = node.task {
-            task.isDone.toggle()
-            task.progress = task.isDone ? 100 : 0
+            if let rule = task.repeatRule, !task.isDone {
+                let todayStart = cal.startOfDay(for: now)
+                let base = rule.fromLastDone ? now : max(cal.startOfDay(for: task.dueDate ?? now), todayStart)
+                if let nextDue = rule.nextDueDate(after: base, timeSource: task.dueDate, now: now, calendar: cal) {
+                    if let oldStart = task.startDate, let oldDue = task.dueDate {
+                        let dayShift = cal.dateComponents([.day], from: cal.startOfDay(for: oldDue), to: cal.startOfDay(for: nextDue)).day ?? 0
+                        task.startDate = cal.date(byAdding: .day, value: dayShift, to: oldStart)
+                    }
+                    task.dueDate = nextDue
+                }
+                task.lastCompletedAt = now
+                task.isDone = false
+                task.progress = 0
+            } else {
+                task.isDone.toggle()
+                task.progress = task.isDone ? 100 : 0
+                if task.isDone { task.lastCompletedAt = now }
+            }
             node.task = task
         } else {
-            node.task = TaskInfo(isDone: true, progress: 100)
+            node.task = TaskInfo(isDone: true, progress: 100, lastCompletedAt: now)
         }
+        nodes[id] = node
+        modifiedAt = now
+    }
+
+    public mutating func endTaskRepeat(on id: UUID, markDone: Bool = false) {
+        guard var node = nodes[id], var task = node.task else { return }
+        task.repeatRule = nil
+        if markDone {
+            task.isDone = true
+            task.progress = 100
+            task.lastCompletedAt = Date()
+        }
+        node.task = task
         nodes[id] = node
         modifiedAt = Date()
     }

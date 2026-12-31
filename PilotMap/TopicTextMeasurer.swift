@@ -62,7 +62,7 @@ enum TopicTextMeasurer {
         let node = smartRules.effectiveNode(rawNode)
         let metrics = projectPlan.metrics(for: node.id)
         let hasExtraTaskMeta = node.task.map { t in
-            t.isMilestone || !t.assignees.isEmpty || (metrics?.totalPlannedCost ?? 0) > 0 || (metrics?.isCritical ?? false) || (metrics?.isRollupParent ?? false) || (t.progress ?? 0) > 0
+            t.repeatRule != nil || t.isMilestone || !t.assignees.isEmpty || (metrics?.totalPlannedCost ?? 0) > 0 || (metrics?.isCritical ?? false) || (metrics?.isRollupParent ?? false) || (t.progress ?? 0) > 0
         } ?? false
         let showRollupStrip = (node.task == nil && (metrics?.isRollupParent == true))
         let visibleProps = node.properties.filter(\.showOnTopic)
@@ -71,11 +71,12 @@ enum TopicTextMeasurer {
             return (p, res?.displayText ?? p.value)
         }
 
-        let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.isStrikethrough.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")"
+        let customWKey = node.customWidth.map { Int($0.rounded()) } ?? 0
+        let styleKey = "\(node.style?.fontSize ?? 0)|\(node.style?.fontFamily?.rawValue ?? "")|\(node.style?.isBold.map(String.init) ?? "")|\(node.style?.isItalic.map(String.init) ?? "")|\(node.style?.isStrikethrough.map(String.init) ?? "")|\(node.style?.shape?.rawValue ?? "")|\(customWKey)"
         let imgKey = node.image.map { "\($0.displayWidth.rounded())x\($0.displayHeight.rounded())-\($0.placement.rawValue)" } ?? ""
         let attKey = node.attachments.prefix(4).map { "\($0.resolvedWidth.rounded())x\($0.resolvedHeight.rounded())" }.joined(separator: ",")
         let folderKey = node.mailFolders.map { "\($0.resolvedIconSize.rounded()):\($0.name)" }.joined(separator: ",")
-        let taskKey = node.task.map { t in "t:\(t.dueDate != nil ? 1 : 0):\(hasExtraTaskMeta ? 1 : 0):\(t.isMilestone ? 1 : 0):\(t.assignees.count):\((t.pilotMailTodoTitle ?? "").count)" } ?? (showRollupStrip ? "rup:\(metrics?.childTaskCount ?? 0):\(Int(metrics?.effectiveProgress ?? 0))" : "")
+        let taskKey = node.task.map { t in "t:\(t.dueDate != nil ? 1 : 0):\(hasExtraTaskMeta ? 1 : 0):\(t.isMilestone ? 1 : 0):\(t.assignees.count):\((t.pilotMailTodoTitle ?? "").count):\(t.repeatRule?.summary ?? "")" } ?? (showRollupStrip ? "rup:\(metrics?.childTaskCount ?? 0):\(Int(metrics?.effectiveProgress ?? 0))" : "")
         let emailKey = "e:\(node.emails.count):\(node.emails.map(\.subject.count).reduce(0, +))"
         let calKey = "c:\(node.calendarEvents.count):\(node.calendarEvents.map(\.title.count).reduce(0, +))"
         let tagsKey = node.tags.joined(separator: ",")
@@ -85,9 +86,19 @@ enum TopicTextMeasurer {
         let key = "\(depth)|\(styleKey)|\(imgKey)|\(metaKey)|\(node.title)"
         if let cached = cache[key] { return cached }
 
-        let maxTextWidth: CGFloat = depth == 0 ? 236 : 200
+        let fixedWidth = node.customWidth.map { CGFloat(max(80.0, min(900.0, $0))) }
         let f = font(for: depth, style: node.style)
         let pad = padding(for: depth)
+        let diamondExtraW: CGFloat = node.style?.shape == .diamond ? 38 : 0
+        let pillExtraW: CGFloat = node.style?.shape == .pill ? 10 : 0
+        let iconsW: CGFloat = node.icons.isEmpty ? 0 : (CGFloat(min(node.icons.count, 5)) * 17 + 4)
+        let leadingImgW: CGFloat = (node.image?.placement == .leading) ? (CGFloat(node.image?.displayWidth ?? 0) + 10) : 0
+        let maxTextWidth: CGFloat
+        if let fixedWidth {
+            maxTextWidth = max(24, fixedWidth - pad.h * 2 - diamondExtraW - pillExtraW - iconsW - leadingImgW)
+        } else {
+            maxTextWidth = depth == 0 ? 236 : 200
+        }
         let display = node.title.isEmpty ? " " : node.title
 
         let paragraph = NSMutableParagraphStyle()
@@ -220,6 +231,10 @@ enum TopicTextMeasurer {
             h += 24
         } else if node.style?.shape == .pill {
             w += 10
+        }
+
+        if let fixedWidth {
+            w = fixedWidth
         }
 
         let size = Size2D(width: Double(w), height: Double(h))

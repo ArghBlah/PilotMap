@@ -2127,4 +2127,92 @@ final class PilotMapCoreTests: XCTestCase {
         XCTAssertTrue(exported.contains("[test] event-170"))
         XCTAssertEqual(exported.components(separatedBy: "\n").count, 150)
     }
+
+    // MARK: - v1.9.0 Tests (Custom Bubble Width & Ongoing Recurring To-Dos)
+
+    func testCustomBubbleWidthPersistenceAndLayout() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PilotMapWidth-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (pkgURL, created) = try MapPackageStore.createNewMap(named: "Custom Widths", in: tempDir)
+        var map = created
+        let child = try XCTUnwrap(map.addChild(to: map.rootID, title: "A short topic with a custom wide bubble"))
+        map.addAttachment(TopicAttachment(displayName: "big-file.xlsx", displayWidth: 260), to: child)
+        map.setCustomWidth(420, on: [child])
+
+        let layoutWide = LayoutEngine.computeLayout(for: map)
+        XCTAssertEqual(layoutWide.nodes[child]?.frame.width ?? 0, 420, accuracy: 0.5)
+
+        // Even narrower than attachment width, fixed width stays exact!
+        map.setCustomWidth(120, on: [child])
+        let layoutNarrow = LayoutEngine.computeLayout(for: map)
+        XCTAssertEqual(layoutNarrow.nodes[child]?.frame.width ?? 0, 120, accuracy: 0.5)
+
+        // Clamping guards
+        map.setCustomWidth(10, on: [child])
+        XCTAssertEqual(map.nodes[child]?.customWidth, 80)
+        map.setCustomWidth(2000, on: [child])
+        XCTAssertEqual(map.nodes[child]?.customWidth, 900)
+
+        // Round-trip persistence
+        map.setCustomWidth(345, on: [child])
+        try MapPackageStore.save(map, to: pkgURL)
+        let reloaded = try MapPackageStore.load(from: pkgURL)
+        XCTAssertEqual(reloaded.nodes[child]?.customWidth, 345)
+
+        // Reset back to Auto
+        var resetMap = reloaded
+        resetMap.setCustomWidth(nil, on: [child])
+        XCTAssertNil(resetMap.nodes[child]?.customWidth)
+    }
+
+    func testTaskRepeatRuleSchedulesAndOngoingCompletion() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+
+        // Sunday, Jan 3, 2027 at 09:30 UTC
+        let sundayJan3 = try XCTUnwrap(cal.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 9, minute: 30)))
+        let sundayRule = TaskRepeatRule.weekly([1]) // 1 = Sunday
+        XCTAssertEqual(sundayRule.summary, "Every Sunday")
+        XCTAssertTrue(sundayRule.occurs(on: sundayJan3, calendar: cal))
+
+        let mondayJan4 = try XCTUnwrap(cal.date(byAdding: .day, value: 1, to: sundayJan3))
+        XCTAssertFalse(sundayRule.occurs(on: mondayJan4, calendar: cal))
+
+        // Completing Sunday's task advances it to next Sunday (Jan 10) at 09:30 and keeps it active!
+        var map = MindMapData.blank(title: "Ongoing")
+        let nodeID = try XCTUnwrap(map.addChild(to: map.rootID, title: "Find networking events"))
+        map.setTask(TaskInfo(isDone: false, progress: 0, dueDate: sundayJan3, repeatRule: sundayRule), on: [nodeID])
+        map.toggleTaskDone(on: nodeID, now: sundayJan3, calendar: cal)
+
+        let updatedTask = try XCTUnwrap(map.nodes[nodeID]?.task)
+        XCTAssertFalse(updatedTask.isDone)
+        XCTAssertEqual(updatedTask.progress, 0)
+        XCTAssertNotNil(updatedTask.lastCompletedAt)
+        let expectedNext = try XCTUnwrap(cal.date(from: DateComponents(year: 2027, month: 1, day: 10, hour: 9, minute: 30)))
+        XCTAssertEqual(updatedTask.dueDate, expectedNext)
+
+        // Ending repeat clears rule and can mark task done
+        map.endTaskRepeat(on: nodeID, markDone: true)
+        XCTAssertNil(map.nodes[nodeID]?.task?.repeatRule)
+        XCTAssertEqual(map.nodes[nodeID]?.task?.isDone, true)
+
+        // Verify JSON schema matches PilotMail's RepeatRule keys
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        let data = try enc.encode(sundayRule)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(obj["kind"] as? String, "On certain weekdays")
+        XCTAssertEqual(obj["interval"] as? Int, 1)
+        XCTAssertEqual(obj["weekdays"] as? [Int], [1])
+        XCTAssertEqual(obj["fromLastDone"] as? Bool, false)
+        XCTAssertNotNil(obj["anchor"])
+
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let decoded = try dec.decode(TaskRepeatRule.self, from: data)
+        XCTAssertEqual(decoded.kind, sundayRule.kind)
+        XCTAssertEqual(decoded.weekdays, sundayRule.weekdays)
+    }
 }

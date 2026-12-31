@@ -52,12 +52,7 @@ struct MobileMapWorkspaceView: View {
                             onToggleDone: { id in
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 store.mutateActiveMap(label: "Toggle Task") { m in
-                                    guard var node = m.nodes[id] else { return }
-                                    var t = node.task ?? TaskInfo()
-                                    t.isDone.toggle()
-                                    t.progress = t.isDone ? 100 : 0
-                                    node.task = t
-                                    m.nodes[id] = node
+                                    m.toggleTaskDone(on: id)
                                 }
                             },
                             onToggleCollapse: { id in

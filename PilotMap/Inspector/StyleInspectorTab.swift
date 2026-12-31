@@ -82,6 +82,26 @@ struct StyleInspectorTab: View {
                 }
             }
 
+            // Bubble Width (drag left/right edge on canvas or adjust here)
+            section("Width") {
+                HStack {
+                    Text(node.customWidth.map { "\(Int($0.rounded())) pt" } ?? "Auto")
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(node.customWidth == nil ? .secondary : .primary)
+                    Spacer()
+                    if node.customWidth != nil {
+                        Button("Reset to Auto") {
+                            controller.resetNodeWidth(on: [node.id])
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                    }
+                }
+                Text("Drag the left or right edge of any bubble on the canvas to set a fixed width. Double-click the edge to reset.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
             // Font
             section("Font") {
                 Picker("Family", selection: Binding(

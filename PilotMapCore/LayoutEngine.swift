@@ -277,17 +277,22 @@ public struct LayoutConfig: Sendable {
 public struct LayoutEngine {
     public static func estimatedSize(for node: TopicNode, depth: Int) -> Size2D {
         let isRoot = depth == 0
+        let fixedWidth = node.customWidth.map { max(80.0, min(900.0, $0)) }
         let fontScale = (node.style?.fontSize ?? (isRoot ? 16.0 : (depth == 1 ? 13.5 : 12.5))) / (isRoot ? 16.0 : (depth == 1 ? 13.5 : 12.5))
         let charWidth = (isRoot ? 8.8 : (depth == 1 ? 7.6 : 7.0)) * fontScale
-        let maxWidth = isRoot ? 260.0 : 220.0
         let hPad = isRoot ? 36.0 : 26.0
         let vPad = isRoot ? 22.0 : (depth == 1 ? 16.0 : 12.0)
         let lineHeight = (isRoot ? 22.0 : (depth == 1 ? 18.0 : 16.0)) * fontScale
+        let maxWidth = fixedWidth ?? (isRoot ? 260.0 : 220.0)
+        let diamondExtraX = node.style?.shape == .diamond ? 34.0 : 0.0
+        let iconExtraX = node.icons.isEmpty ? 0.0 : Double(min(node.icons.count, 5)) * 18.0
+        let leadingImgExtraX = (node.image?.placement == .leading) ? ((node.image?.displayWidth ?? 0) + 10.0) : 0.0
+        let textAvailW = max(36.0, maxWidth - hPad - diamondExtraX - iconExtraX - leadingImgExtraX)
 
         let rawLines = node.title.components(separatedBy: .newlines)
         var longest = 0
         var totalLines = 0
-        let maxCharsPerLine = max(8, Int((maxWidth - hPad) / max(4, charWidth)))
+        let maxCharsPerLine = max(6, Int(textAvailW / max(4, charWidth)))
         for line in rawLines {
             let count = max(1, line.count)
             longest = max(longest, min(count, maxCharsPerLine))
@@ -297,7 +302,7 @@ public struct LayoutEngine {
         var h = max(isRoot ? 46 : (depth == 1 ? 34 : 28), Double(totalLines) * lineHeight + vPad)
 
         if !node.icons.isEmpty {
-            w += Double(min(node.icons.count, 5)) * 18.0
+            w += iconExtraX
         }
         let hasNotes = !(node.notesMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         if !node.attachments.isEmpty {
@@ -354,6 +359,9 @@ public struct LayoutEngine {
         if node.style?.shape == .diamond {
             w += 34.0
             h += 22.0
+        }
+        if let fixedWidth {
+            w = fixedWidth
         }
         return Size2D(width: w, height: h)
     }

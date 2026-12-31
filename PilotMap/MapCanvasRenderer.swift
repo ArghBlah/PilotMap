@@ -37,6 +37,8 @@ struct NodeHitZones {
     var folderRects: [UUID: CGRect] = [:]
     var calendarRects: [UUID: CGRect] = [:]
     var activeResizeHandle: ResizeHandleHitZone?
+    var leftEdgeResizeRect: CGRect?
+    var rightEdgeResizeRect: CGRect?
 }
 
 @MainActor
@@ -553,6 +555,11 @@ final class MapCanvasRenderer {
 
         // Inner content layout (skip drawing title if SwiftUI inline editor covers this node)
         if !isEditing {
+            ctx.saveGState()
+            if node.customWidth != nil && shape != .underline {
+                ctx.addPath(path)
+                ctx.clip()
+            }
             let pad = TopicTextMeasurer.padding(for: nl.depth)
             let extraDiamondX: CGFloat = shape == .diamond ? 19 : 0
             let extraDiamondY: CGFloat = shape == .diamond ? 12 : 0
@@ -610,7 +617,7 @@ final class MapCanvasRenderer {
             let visibleProps = node.properties.filter(\.showOnTopic)
             let metrics = projectPlan.metrics(for: nl.id)
             let hasExtraTaskMeta = node.task.map { t in
-                t.isMilestone || !t.assignees.isEmpty || (metrics?.totalPlannedCost ?? 0) > 0 || (metrics?.isCritical ?? false) || (metrics?.isRollupParent ?? false) || (t.progress ?? 0) > 0
+                t.repeatRule != nil || t.isMilestone || !t.assignees.isEmpty || (metrics?.totalPlannedCost ?? 0) > 0 || (metrics?.isCritical ?? false) || (metrics?.isRollupParent ?? false) || (t.progress ?? 0) > 0
             } ?? false
             let showRollupStrip = (node.task == nil && (metrics?.isRollupParent == true))
             let hasProps = !visibleProps.isEmpty
@@ -952,6 +959,7 @@ final class MapCanvasRenderer {
                 if hasExtraTaskMeta {
                     let metaY = tr.maxY - 16
                     var parts: [String] = []
+                    if let rule = task.repeatRule { parts.append("↻ \(rule.summary)") }
                     if task.isMilestone { parts.append("Milestone") }
                     if let m = metrics, m.isCritical && map.projectSettings.highlightCriticalPath { parts.append("Critical") }
                     if !task.assignees.isEmpty { parts.append(task.assignees.joined(separator: ", ")) }
@@ -1191,6 +1199,31 @@ final class MapCanvasRenderer {
                     let tint = isRoot ? NSColor.white.withAlphaComponent(0.9) : NSColor.controlAccentColor
                     VectorIconDrawer.drawLink(ctx: ctx, in: lr.insetBy(dx: 0.5, dy: 0.5), color: tint)
                     zones.linksBadgeRect = lr.insetBy(dx: -3, dy: -3)
+                }
+            }
+            ctx.restoreGState()
+        }
+
+        // Bubble horizontal width resize hit strips & subtle visual grabbers
+        if !isExport {
+            let edgeH = max(12, rect.height - 8)
+            zones.leftEdgeResizeRect = CGRect(x: rect.minX - 6, y: rect.minY + 4, width: 12, height: edgeH)
+            zones.rightEdgeResizeRect = CGRect(x: rect.maxX - 6, y: rect.minY + 4, width: 12, height: edgeH)
+
+            if selected && isPrimary && selectedTopicItem == nil {
+                let pillW: CGFloat = 5
+                let pillH: CGFloat = min(18, max(10, rect.height - 14))
+                let edges = [rect.minX - pillW / 2, rect.maxX - pillW / 2]
+                for ex in edges {
+                    let pillRect = CGRect(x: ex, y: rect.midY - pillH / 2, width: pillW, height: pillH)
+                    let pillPath = CGPath(roundedRect: pillRect, cornerWidth: pillW / 2, cornerHeight: pillW / 2, transform: nil)
+                    ctx.addPath(pillPath)
+                    ctx.setFillColor(NSColor.controlAccentColor.cgColor)
+                    ctx.fillPath()
+                    ctx.addPath(pillPath)
+                    ctx.setStrokeColor(NSColor.white.cgColor)
+                    ctx.setLineWidth(1.0)
+                    ctx.strokePath()
                 }
             }
         }

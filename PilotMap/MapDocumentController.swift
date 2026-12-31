@@ -438,6 +438,30 @@ final class MapDocumentController {
         scheduleAutoSave()
     }
 
+    func previewNodeWidth(_ id: UUID, width: Double) {
+        guard var node = map.nodes[id] else { return }
+        node.customWidth = max(80.0, min(900.0, width))
+        map.nodes[id] = node
+        recomputeLayoutOnly()
+    }
+
+    func commitNodeWidth(beforeMap: MindMapData) {
+        guard map != beforeMap else { return }
+        undoHistory.record(previousState: beforeMap, label: "Resize Bubble")
+        map.modifiedAt = Date()
+        recomputeLayout()
+        layoutVersion &+= 1
+        scheduleAutoSave()
+    }
+
+    func resetNodeWidth(on ids: Set<UUID>? = nil) {
+        let targets = ids ?? selectedIDs
+        guard !targets.isEmpty else { return }
+        performMutation(actionName: "Reset Bubble Width") { m in
+            m.setCustomWidth(nil, on: targets)
+        }
+    }
+
     func focusTopic(_ id: UUID) {
         guard map.nodes[id] != nil else { return }
         var changed = false
@@ -1689,8 +1713,48 @@ final class MapDocumentController {
     }
 
     func toggleTaskDone(for nodeID: UUID) {
-        performMutation(actionName: "Toggle Task") { m in
+        let wasRepeating = (map.nodes[nodeID]?.task?.repeatRule != nil)
+        let linkedTodoID = map.nodes[nodeID]?.task?.pilotMailTodoID
+        let expectedMapID = map.id
+        performMutation(actionName: wasRepeating ? "Complete Occurrence" : "Toggle Task") { m in
             m.toggleTaskDone(on: nodeID)
+        }
+        guard let task = map.nodes[nodeID]?.task else { return }
+        if wasRepeating, let todoID = linkedTodoID, !todoID.isEmpty {
+            recentPilotMailPushDates[nodeID] = Date()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let resp = try? await PilotMailBridgeClient.shared.upsertTodo(
+                    id: todoID,
+                    done: true
+                ),
+                   self.map.id == expectedMapID,
+                   var node = self.map.nodes[nodeID],
+                   var curTask = node.task,
+                   let next = resp.spawnedNext {
+                    curTask.pilotMailTodoID = next.id
+                    if let nextDue = next.dueDate { curTask.dueDate = nextDue }
+                    if let nextRule = next.repeatRule { curTask.repeatRule = nextRule }
+                    curTask.isDone = next.done
+                    curTask.progress = next.done ? 100 : 0
+                    node.task = curTask
+                    self.map.nodes[nodeID] = node
+                    self.map.modifiedAt = Date()
+                    self.recomputeLayout()
+                    self.layoutVersion &+= 1
+                    self.scheduleAutoSave()
+                }
+            }
+        } else if let todoID = task.pilotMailTodoID, !todoID.isEmpty {
+            Task { await pushTaskToPilotMail(nodeID: nodeID) }
+        } else if task.syncWithPilotMail == true {
+            Task { await syncOrCreatePilotMailTodo(for: nodeID, reportErrors: false) }
+        }
+    }
+
+    func endTaskRepeat(for nodeID: UUID, markDone: Bool = false) {
+        performMutation(actionName: "End Repeat") { m in
+            m.endTaskRepeat(on: nodeID, markDone: markDone)
         }
         if let task = map.nodes[nodeID]?.task {
             if let todoID = task.pilotMailTodoID, !todoID.isEmpty {
@@ -1841,7 +1905,9 @@ final class MapDocumentController {
                 notes: initialNotes,
                 priority: priorityNum,
                 dueDate: existingTask?.dueDate,
-                done: existingTask?.isDone ?? false
+                done: existingTask?.isDone ?? false,
+                repeatRule: existingTask?.repeatRule,
+                clearRepeatRule: existingTask?.repeatRule == nil
             )
             var t = existingTask ?? TaskInfo(isDone: created.done, progress: created.done ? 100 : 0)
             t.pilotMailTodoID = created.id
@@ -1850,6 +1916,8 @@ final class MapDocumentController {
             t.notes = created.notes.isEmpty ? nil : created.notes
             t.isDone = created.done
             t.progress = created.done ? 100 : (t.progress ?? 0)
+            if let due = created.dueDate { t.dueDate = due }
+            if let rule = created.repeatRule { t.repeatRule = rule }
             recentPilotMailPushDates[nodeID] = Date()
             performMutation(actionName: "Link PilotMail To-Do") { m in
                 m.setTask(t, on: [nodeID])
@@ -1878,7 +1946,8 @@ final class MapDocumentController {
         t.isDone = dto.done
         t.progress = dto.done ? 100 : (t.progress == 100 ? 0 : (t.progress ?? 0))
         if let due = dto.dueDate { t.dueDate = due }
-        t.priority = (dto.priority == 2) ? 1 : (dto.priority == 0 ? 3 : 2)
+        t.repeatRule = dto.repeatRule
+        t.priority = Self.mapPriority(from: dto.priority)
         performMutation(actionName: "Link PilotMail To-Do") { m in
             m.setTask(t, on: [nodeID])
         }
@@ -1896,7 +1965,17 @@ final class MapDocumentController {
         }
     }
 
-    func saveEditedTodo(nodeID: UUID, title: String, notes: String, isDone: Bool, priority: Int?, dueDate: Date?, progress: Int?) {
+    func saveEditedTodo(
+        nodeID: UUID,
+        title: String,
+        notes: String,
+        isDone: Bool,
+        priority: Int?,
+        dueDate: Date?,
+        progress: Int?,
+        repeatRule: TaskRepeatRule? = nil,
+        updateRepeatRule: Bool = false
+    ) {
         guard let node = map.nodes[nodeID] else { return }
         var t = node.task ?? TaskInfo()
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1907,6 +1986,16 @@ final class MapDocumentController {
         t.priority = priority
         t.dueDate = dueDate
         t.progress = progress ?? (isDone ? 100 : 0)
+        if updateRepeatRule {
+            t.repeatRule = repeatRule
+            if let rule = repeatRule, t.dueDate == nil {
+                t.dueDate = rule.nextDueDate(
+                    after: Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date(),
+                    timeSource: nil,
+                    now: Date()
+                )
+            }
+        }
         performMutation(actionName: "Edit To-Do") { m in
             m.setTask(t, on: [nodeID])
         }
@@ -2014,7 +2103,9 @@ final class MapDocumentController {
                 notes: initialNotes,
                 priority: initialPriority,
                 dueDate: initialDue,
-                done: initialDone
+                done: initialDone,
+                repeatRule: task.repeatRule,
+                clearRepeatRule: task.repeatRule == nil
             )
             guard map.id == expectedMapID, var currentNode = map.nodes[nodeID], var currentTask = currentNode.task else { return }
             let effectiveCurrentTitle = currentTask.pilotMailTodoTitle.flatMap {
@@ -2025,12 +2116,16 @@ final class MapDocumentController {
                 (currentTask.notes ?? currentNode.notesMarkdown ?? "") != initialNotes ||
                 Self.pilotMailPriority(from: currentTask.priority) != initialPriority ||
                 currentTask.dueDate != initialDue ||
-                currentTask.isDone != initialDone
+                currentTask.isDone != initialDone ||
+                currentTask.repeatRule != task.repeatRule
 
             currentTask.pilotMailTodoID = created.id
             currentTask.syncWithPilotMail = true
             if currentTask.pilotMailTodoTitle == nil {
                 currentTask.pilotMailTodoTitle = created.title
+            }
+            if currentTask.dueDate == nil, let remoteDue = created.dueDate {
+                currentTask.dueDate = remoteDue
             }
             currentNode.task = currentTask
             map.nodes[nodeID] = currentNode
@@ -2088,7 +2183,9 @@ final class MapDocumentController {
             priority: priorityNum,
             dueDate: task.dueDate,
             clearDueDate: task.dueDate == nil,
-            done: task.isDone
+            done: task.isDone,
+            repeatRule: task.repeatRule,
+            clearRepeatRule: task.repeatRule == nil
         )
     }
 
@@ -2129,16 +2226,33 @@ final class MapDocumentController {
             if let pushedAt = recentPilotMailPushDates[nodeID], Date().timeIntervalSince(pushedAt) < 1.5 {
                 continue
             }
-            guard let remote = byID[todoID], var node = updatedMap.nodes[nodeID], var task = node.task else { continue }
+            guard var remote = byID[todoID], var node = updatedMap.nodes[nodeID], var task = node.task else { continue }
+            // Follow recurring chains when an occurrence was ticked off in PilotMail.
+            var visited: Set<String> = [remote.id]
+            while remote.done, let nextID = remote.nextRepeatID, !visited.contains(nextID), let nextRemote = byID[nextID] {
+                visited.insert(nextID)
+                remote = nextRemote
+            }
             let mappedPriority = Self.mapPriority(from: remote.priority)
             let remoteNotes: String? = remote.notes.isEmpty ? nil : remote.notes
-            if task.isDone != remote.done || task.dueDate != remote.dueDate || task.priority != mappedPriority || task.pilotMailTodoTitle != remote.title || task.notes != remoteNotes {
+            if task.pilotMailTodoID != remote.id ||
+                task.isDone != remote.done ||
+                task.dueDate != remote.dueDate ||
+                task.priority != mappedPriority ||
+                task.pilotMailTodoTitle != remote.title ||
+                task.notes != remoteNotes ||
+                task.repeatRule != remote.repeatRule {
+                if task.pilotMailTodoID != remote.id {
+                    task.lastCompletedAt = Date()
+                }
+                task.pilotMailTodoID = remote.id
                 task.isDone = remote.done
                 task.progress = remote.done ? 100 : (task.progress == 100 ? 0 : task.progress)
                 task.dueDate = remote.dueDate
                 task.priority = mappedPriority
                 task.pilotMailTodoTitle = remote.title
                 task.notes = remoteNotes
+                task.repeatRule = remote.repeatRule
                 node.task = task
                 updatedMap.nodes[nodeID] = node
                 changed = true

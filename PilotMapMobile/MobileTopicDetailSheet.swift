@@ -16,6 +16,7 @@ struct MobileTopicDetailSheet: View {
     @State private var isMilestone: Bool = false
     @State private var hasDueDate: Bool = false
     @State private var dueDate: Date = Date()
+    @State private var repeatRule: TaskRepeatRule?
     @State private var progress: Double = 0
     @State private var previewNotes: Bool = false
     @State private var activeEmail: MobilePendingEmail?
@@ -52,6 +53,32 @@ struct MobileTopicDetailSheet: View {
                         Toggle("Due Date", isOn: $hasDueDate)
                         if hasDueDate {
                             DatePicker("Due", selection: $dueDate, displayedComponents: .date)
+                        }
+                        HStack {
+                            Label("Repeat", systemImage: "repeat")
+                            Spacer()
+                            Menu(repeatRule?.summary ?? "Never") {
+                                Button("Never") { repeatRule = nil }
+                                Divider()
+                                Button("Every Day") { applyMobileRepeat(.daily) }
+                                Button("Weekdays (Mon–Fri)") { applyMobileRepeat(.weekly([2, 3, 4, 5, 6])) }
+                                Menu("Every Week On…") {
+                                    ForEach(1...7, id: \.self) { wd in
+                                        Button("Every \(Calendar.current.weekdaySymbols[wd - 1])") {
+                                            applyMobileRepeat(.weekly([wd]))
+                                        }
+                                    }
+                                }
+                                Button("Monthly on the \(TaskRepeatRule.ordinal(Calendar.current.component(.day, from: dueDate)))") {
+                                    let dom = Calendar.current.component(.day, from: dueDate)
+                                    applyMobileRepeat(.monthlyDays([dom]))
+                                }
+                            }
+                        }
+                        if repeatRule != nil {
+                            Button("End Repeat", role: .destructive) {
+                                repeatRule = nil
+                            }
                         }
                     }
                 } header: {
@@ -219,6 +246,21 @@ struct MobileTopicDetailSheet: View {
                 hasDueDate = true
                 dueDate = d
             }
+            repeatRule = t.repeatRule
+        }
+    }
+
+    private func applyMobileRepeat(_ rule: TaskRepeatRule) {
+        var r = rule
+        r.anchor = Calendar.current.startOfDay(for: hasDueDate ? dueDate : Date())
+        repeatRule = r
+        if !hasDueDate {
+            let cal = Calendar.current
+            let yesterday = cal.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+            if let autoDue = r.nextDueDate(after: yesterday, timeSource: nil, now: Date(), calendar: cal) {
+                hasDueDate = true
+                dueDate = autoDue
+            }
         }
     }
 
@@ -241,6 +283,7 @@ struct MobileTopicDetailSheet: View {
                 t.isMilestone = isMilestone
                 t.progress = isDone ? 100 : Int(progress.rounded())
                 t.dueDate = hasDueDate ? dueDate : nil
+                t.repeatRule = repeatRule
                 n.task = t
             } else {
                 n.task = nil

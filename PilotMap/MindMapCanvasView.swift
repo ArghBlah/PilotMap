@@ -31,6 +31,10 @@ private enum RelationshipHandleKind {
     case start, midpoint, end
 }
 
+private enum BubbleResizeEdge {
+    case left, right
+}
+
 private enum CanvasInteraction {
     case none
     case panning(startPoint: CGPoint, startPan: CGPoint)
@@ -41,6 +45,7 @@ private enum CanvasInteraction {
     case draggingCallout(nodeID: UUID, parentID: UUID, startCanvas: CGPoint, initialOffset: Point2D, beforeMap: MindMapData)
     case draggingRelationshipHandle(relID: UUID, handle: RelationshipHandleKind, beforeMap: MindMapData)
     case resizingItem(target: SelectedTopicItem, startCanvas: CGPoint, initialSize: Double, aspectRatio: Double, beforeMap: MindMapData)
+    case resizingNodeWidth(nodeID: UUID, edge: BubbleResizeEdge, startCanvas: CGPoint, initialWidth: Double, isCentered: Bool, beforeMap: MindMapData)
 }
 
 private struct DropTarget: Equatable {
@@ -580,6 +585,19 @@ final class MindMapCanvasNSView: NSView {
         return nil
     }
 
+    private func hitTestBubbleEdge(at canvasPt: CGPoint) -> (nodeID: UUID, edge: BubbleResizeEdge)? {
+        for nl in layoutResult.orderedNodes.reversed() {
+            guard let zones = nodeHitZones[nl.id] else { continue }
+            if let left = zones.leftEdgeResizeRect, left.contains(canvasPt) {
+                return (nl.id, .left)
+            }
+            if let right = zones.rightEdgeResizeRect, right.contains(canvasPt) {
+                return (nl.id, .right)
+            }
+        }
+        return nil
+    }
+
     override func mouseMoved(with event: NSEvent) {
         let vp = convert(event.locationInWindow, from: nil)
         let cp = viewToCanvas(vp)
@@ -601,6 +619,8 @@ final class MindMapCanvasNSView: NSView {
             NSCursor.pointingHand.set()
         } else if newBadge != nil {
             NSCursor.pointingHand.set()
+        } else if hitTestBubbleEdge(at: cp) != nil {
+            NSCursor.resizeLeftRight.set()
         } else {
             NSCursor.arrow.set()
         }
@@ -671,6 +691,34 @@ final class MindMapCanvasNSView: NSView {
         // Collapse / Expand badge
         if let badgeID = hitTestBadge(at: cp) {
             controller.toggleCollapse([badgeID])
+            return
+        }
+
+        // Bubble left/right edge width resize (double-click resets to Auto)
+        if let (edgeNodeID, edge) = hitTestBubbleEdge(at: cp),
+           let nl = layoutResult.nodes[edgeNodeID] {
+            if !controller.selectedIDs.contains(edgeNodeID) {
+                controller.select(edgeNodeID)
+            } else {
+                controller.primarySelectedID = edgeNodeID
+                controller.selectedTopicItem = nil
+            }
+            if event.clickCount == 2 {
+                controller.resetNodeWidth(on: [edgeNodeID])
+                needsDisplay = true
+                return
+            }
+            let isCentered = (edgeNodeID == controller.map.rootID || controller.map.layout.isOrgChart || controller.map.layout == .venn)
+            interaction = .resizingNodeWidth(
+                nodeID: edgeNodeID,
+                edge: edge,
+                startCanvas: cp,
+                initialWidth: nl.frame.width,
+                isCentered: isCentered,
+                beforeMap: controller.map
+            )
+            NSCursor.resizeLeftRight.set()
+            needsDisplay = true
             return
         }
 
@@ -934,6 +982,11 @@ final class MindMapCanvasNSView: NSView {
             let delta = abs(dx) >= abs(dy) ? dx : dy * aspectRatio
             controller.previewItemResize(target, newPrimarySize: initialSize + delta)
             needsDisplay = true
+        case .resizingNodeWidth(let nodeID, let edge, let startCanvas, let initialWidth, let isCentered, _):
+            let signedDx = (edge == .right) ? Double(cp.x - startCanvas.x) : Double(startCanvas.x - cp.x)
+            let delta = isCentered ? signedDx * 2.0 : signedDx
+            controller.previewNodeWidth(nodeID, width: initialWidth + delta)
+            needsDisplay = true
         }
     }
 
@@ -967,6 +1020,9 @@ final class MindMapCanvasNSView: NSView {
             NSCursor.arrow.set()
         case .resizingItem(_, _, _, _, let beforeMap):
             controller.commitItemResize(beforeMap: beforeMap, actionName: "Resize Item")
+            NSCursor.arrow.set()
+        case .resizingNodeWidth(_, _, _, _, _, let beforeMap):
+            controller.commitNodeWidth(beforeMap: beforeMap)
             NSCursor.arrow.set()
         case .marquee(let start, let current, _):
             if hypot(current.x - start.x, current.y - start.y) < 3 {
@@ -1239,6 +1295,10 @@ final class MindMapCanvasNSView: NSView {
             relItem.target = self
             let fpItem = menu.addItem(withTitle: "Copy Style (Format Painter)", action: #selector(ctxFormatPainter), keyEquivalent: "")
             fpItem.target = self
+            if node?.customWidth != nil {
+                let resetWItem = menu.addItem(withTitle: "Reset Bubble Width to Auto", action: #selector(ctxResetBubbleWidth), keyEquivalent: "")
+                resetWItem.target = self
+            }
             let taskItem = menu.addItem(withTitle: (node?.task?.isDone == true) ? "Mark Task Not Done" : "Toggle Task / Done", action: #selector(ctxToggleTask), keyEquivalent: "")
             taskItem.target = self
             let noteItem = menu.addItem(withTitle: "Open Notes", action: #selector(ctxOpenNotes), keyEquivalent: "")
@@ -1328,6 +1388,7 @@ final class MindMapCanvasNSView: NSView {
     @objc private func ctxToggleBoundary() { controller?.toggleBoundaryOnSelected() }
     @objc private func ctxConnectRel() { controller?.beginConnectingRelationship() }
     @objc private func ctxFormatPainter() { controller?.toggleFormatPainter() }
+    @objc private func ctxResetBubbleWidth() { controller?.resetNodeWidth() }
     @objc private func ctxToggleTask() { if let id = controller?.primarySelectedID { controller?.toggleTaskDone(for: id) } }
     @objc private func ctxOpenNotes() { controller?.showInspector = true; controller?.inspectorTab = .notes }
     @objc private func ctxOpenProperties() { controller?.showInspector = true; controller?.inspectorTab = .data }

@@ -37,6 +37,16 @@ struct PilotMailEmailSummaryDTO: Codable, Identifiable, Hashable, Sendable {
     let folderHint: String?
 }
 
+struct PilotMailSpawnedTodoDTO: Codable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let notes: String
+    let priority: Int
+    let dueDate: Date?
+    let done: Bool
+    let repeatRule: TaskRepeatRule?
+}
+
 struct PilotMailTodoDTO: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let title: String
@@ -46,6 +56,9 @@ struct PilotMailTodoDTO: Codable, Identifiable, Hashable, Sendable {
     let done: Bool
     let conversationKey: String?
     let conversationTitle: String?
+    let repeatRule: TaskRepeatRule?
+    let nextRepeatID: String?
+    let spawnedNext: PilotMailSpawnedTodoDTO?
 }
 
 struct PilotMailCalEventDTO: Codable, Identifiable, Hashable, Sendable {
@@ -317,7 +330,9 @@ final class PilotMailBridgeClient {
         priority: Int? = nil,
         dueDate: Date? = nil,
         clearDueDate: Bool = false,
-        done: Bool? = nil
+        done: Bool? = nil,
+        repeatRule: TaskRepeatRule? = nil,
+        clearRepeatRule: Bool = false
     ) async throws -> PilotMailTodoDTO {
         struct Payload: Encodable {
             let id: String?
@@ -327,10 +342,13 @@ final class PilotMailBridgeClient {
             let dueDate: Date?
             let clearDueDate: Bool
             let done: Bool?
+            let repeatRule: TaskRepeatRule?
+            let clearRepeatRule: Bool
         }
         let data = try encoder.encode(Payload(
             id: id, title: title, notes: notes, priority: priority,
-            dueDate: dueDate, clearDueDate: clearDueDate, done: done
+            dueDate: dueDate, clearDueDate: clearDueDate, done: done,
+            repeatRule: repeatRule, clearRepeatRule: clearRepeatRule
         ))
         let dto: PilotMailTodoDTO = try await request("POST", path: "/todos", body: data, timeout: 3.0)
         isConnected = true

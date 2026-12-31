@@ -211,6 +211,33 @@ struct TaskAndLinksInspectorTab: View {
                         controller.updateTask(t, on: [node.id], actionName: "Due Date")
                     }
 
+                    TaskRepeatControl(
+                        repeatRule: Binding(
+                            get: { task.repeatRule },
+                            set: { newRule in
+                                if newRule == nil && task.repeatRule != nil {
+                                    controller.endTaskRepeat(for: node.id)
+                                } else {
+                                    var t = task
+                                    t.repeatRule = newRule
+                                    if let r = newRule, t.dueDate == nil {
+                                        let cal = Calendar.current
+                                        let yesterday = cal.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+                                        t.dueDate = r.nextDueDate(after: yesterday, timeSource: nil, now: Date(), calendar: cal)
+                                    }
+                                    controller.updateTask(t, on: [node.id], actionName: newRule == nil ? "End Repeat" : "Set Repeat")
+                                }
+                            }
+                        ),
+                        referenceDate: task.dueDate ?? Date(),
+                        onAutoSetDueDate: { autoDue in
+                            guard task.dueDate == nil else { return }
+                            var t = task
+                            t.dueDate = autoDue
+                            controller.updateTask(t, on: [node.id], actionName: "Set Repeat Due Date")
+                        }
+                    )
+
                     // Duration & Effort
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {

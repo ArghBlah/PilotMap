@@ -331,24 +331,14 @@ final class MobileLibraryStore {
 
     func toggleTodo(_ item: MobileTodoEntry) {
         if item.mapURL.standardizedFileURL == activeURL?.standardizedFileURL {
-            mutateActiveMap { map in
-                if var node = map.nodes[item.nodeID], var task = node.task {
-                    task.isDone.toggle()
-                    task.progress = task.isDone ? 100 : 0
-                    node.task = task
-                    map.nodes[item.nodeID] = node
-                }
+            mutateActiveMap(label: "Toggle Task") { map in
+                map.toggleTaskDone(on: item.nodeID)
             }
             return
         }
         guard var map = try? MapPackageStore.load(from: item.mapURL),
-              var node = map.nodes[item.nodeID],
-              var task = node.task else { return }
-        task.isDone.toggle()
-        task.progress = task.isDone ? 100 : 0
-        node.task = task
-        map.nodes[item.nodeID] = node
-        map.modifiedAt = Date()
+              map.nodes[item.nodeID]?.task != nil else { return }
+        map.toggleTaskDone(on: item.nodeID)
         map.syncRevision = (map.syncRevision ?? 0) + 1
         map.lastEditedByDeviceID = DropboxSyncEngine.deviceID
         map.lastEditedByDeviceName = DropboxSyncEngine.deviceName

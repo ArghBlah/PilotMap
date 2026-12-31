@@ -172,6 +172,10 @@
 ### ✅ `v1.8.2` — Spreadsheet Thumbnail Flicker Fix
 - **Fixed Rapid Thumbnail Flickering** — attaching two or more spreadsheets (or other large preview files) could cause their thumbnails to rapidly flicker back and forth between the preview and the file icon because oversized macOS QuickLook previews caused the cache to keep evicting each other. Thumbnails are now automatically scaled to a crisp compact size in the background and stored in a stable LRU cache, with failed previews remembered so they never loop
 
+### ✅ `v1.9.0` — Resizable Topic Bubbles & Ongoing Recurring To-Dos
+- **Drag-to-Resize Bubble Widths** — drag the left or right edge (or grabber pill when selected) of any topic bubble to set a custom fixed width (`80–900 pt`); the bubble stays at that exact width regardless of what's inside it, wraps its title naturally, clips overflow safely, saves across restarts and Dropbox sync, and can be reset to **Auto** by double-clicking the edge, right-clicking, or clicking **Reset to Auto** under **Style → WIDTH**
+- **Ongoing / Recurring To-Dos (PilotMap + PilotMail + iPhone)** — set any to-do to repeat **Every Day**, **Weekdays (Mon–Fri)**, **Every Sunday** (or any weekday), **Every 2 Weeks**, **Monthly**, or **Custom Weekdays** right inside PilotMap's **Tasks** tab, To-Do editor, iPhone topic editor, or PilotMail's main **To-Do** editor *(requires rebuilding PilotMail and PilotMapMobile)*. Checking off an occurrence automatically schedules the next one (keeping both apps synced onto the next occurrence) and continues forever until you click **End Repeat**
+
 ---
 
 ## Remaining Post-V1 Roadmap (0 Features)
