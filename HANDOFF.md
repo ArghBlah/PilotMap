@@ -1,12 +1,12 @@
 # PilotMap Agent Handoff Guide
 
-*Last updated at the `v1.8.0` release point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
+*Last updated at the `v1.8.1` release point (2026-12-30). Read this and [`ROADMAP.md`](ROADMAP.md) first when resuming in a new chat.*
 
 ## Current Status
-- **Latest release:** `v1.8.0` (Build `16`), tag `v1.8.0` — **ready for testing**.
+- **Latest release:** `v1.8.1` (Build `17`), tag `v1.8.1` — **ready for testing**.
 - **Tests:** `63 / 63` PilotMap unit tests passing; **0 Swift compiler warnings** under `SWIFT_STRICT_CONCURRENCY = complete` across both macOS and iOS device targets.
-- **Progress:** All 38 V1 features + Phases L1–L5 complete (**81 / 81 selected features done — 100%**), plus full 3-wave production-quality audit hardening (security, concurrency, performance, iPhone parity, accessibility, modularization, single-source versioning, CI & linting).
-- **PilotMail status:** Updated at commit `7505106` (shared-secret `X-PilotMap-Token` + `Origin` protection on the local loopback bridge). **YES — rebuild PilotMail and PilotMapMobile. PilotPhone does NOT need to be rebuilt.**
+- **Progress:** All 38 V1 features + Phases L1–L5 complete (**81 / 81 selected features done — 100%**), plus full 3-wave production-quality audit hardening and the `v1.8.1` PilotMail silent pairing fix.
+- **PilotMail status:** Updated at commit `870b96e` (silent `pilotmap://pair-bridge` token pairing + hardened loopback headers). **YES — rebuild PilotMail. PilotMapMobile and PilotPhone do NOT need to be rebuilt** (if already rebuilt for `v1.8.0`).
 
 ---
 
@@ -14,11 +14,11 @@
 - **PilotMap repo:** `/Users/eriksr/Documents/GitHub/PilotMap`
   - Remote: `https://github.com/ArghBlah/PilotMap.git` (private, GitHub user `ArghBlah`, branch `main`).
   - Packaged Release app: `/Users/eriksr/Documents/GitHub/PilotMap/Builds/PilotMap.app` *(gitignored)*.
-  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.5.0`, `v1.6.0`, `v1.7.0`, `v1.7.1`, `v1.7.2`, `v1.8.0`.
+  - Tags: `v0.2.0`, `v0.3.0`, `v0.4.0`, `v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.5.0`, `v1.6.0`, `v1.7.0`, `v1.7.1`, `v1.7.2`, `v1.8.0`, `v1.8.1`.
 - **PilotMail repo (companion email app):** `/Users/eriksr/Documents/PilotMail/PilotMailv2`
   - Uses Xcode 27 JSON project format (`PIlotMail.xcodeproj/project.xcproj`, not `.pbxproj`).
-  - Remote: `https://github.com/ArghBlah/PilotMail.git` (committed & pushed at `7505106`).
-  - Local loopback HTTP bridge: `http://127.0.0.1:48721` (`ENABLE_INCOMING_NETWORK_CONNECTIONS = YES`, secured with per-user `bridge-token.secret` and `Origin` rejection).
+  - Remote: `https://github.com/ArghBlah/PilotMail.git` (committed & pushed at `870b96e`).
+  - Local loopback HTTP bridge: `http://127.0.0.1:48721` (`ENABLE_INCOMING_NETWORK_CONNECTIONS = YES`, secured with silent `pilotmap://pair-bridge` secret token pairing, `Origin`/`Referer`/`Sec-Fetch-*`/`OPTIONS` rejection, and strict `Host` check).
   - **PilotPhone URL scheme (`10.5`):** `pilotmail://open-email`, `pilotmail://open-todo`, `pilotmail://open-calendar` (registered in `PilotPhone/Info.plist`, handled in `PilotPhone/PhoneApp.swift`).
 
 ---

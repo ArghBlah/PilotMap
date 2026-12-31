@@ -178,12 +178,21 @@ final class LibraryManager {
     func handleDeepLink(_ url: URL) {
         guard url.scheme?.lowercased() == "pilotmap",
               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
-        NSApp.activate(ignoringOtherApps: true)
+        let items = comps.queryItems ?? []
+        if comps.host?.lowercased() == "pair-bridge" {
+            if let token = items.first(where: { $0.name == "token" })?.value {
+                PilotMailBridgeClient.shared.receivePairedToken(token)
+            }
+            return
+        }
+        NSApp.activate()
         if let mainWin = NSApp.windows.first(where: { $0.canBecomeMain }) {
             mainWin.makeKeyAndOrderFront(nil)
         }
-        let items = comps.queryItems ?? []
         if comps.host?.lowercased() == "capture-email" {
+            if let bridgeToken = items.first(where: { $0.name == "bridgeToken" })?.value, !bridgeToken.isEmpty {
+                PilotMailBridgeClient.shared.receivePairedToken(bridgeToken)
+            }
             let key = items.first(where: { $0.name == "key" })?.value ?? ""
             let account = items.first(where: { $0.name == "account" })?.value ?? ""
             let subject = items.first(where: { $0.name == "subject" })?.value ?? "Email"

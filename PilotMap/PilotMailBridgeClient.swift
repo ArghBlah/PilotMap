@@ -81,6 +81,7 @@ final class PilotMailBridgeClient {
     static let baseURL = "http://127.0.0.1:48721"
     static let pilotMailBundleID = "com.ErikSebellinRoss.PilotMail"
     static let changedNotification = Notification.Name("com.ErikSebellinRoss.PilotMail.bridgeDidChange")
+    static let tokenRequestNotification = Notification.Name("com.ErikSebellinRoss.PilotMap.requestBridgeToken")
 
     var isConnected: Bool = false
     var statusText: String = "Checking PilotMail…"
@@ -113,6 +114,8 @@ final class PilotMailBridgeClient {
         return e
     }()
     private var cachedBridgeToken: String?
+    private var pendingTokenContinuations: [CheckedContinuation<String?, Never>] = []
+    private var pairingInFlight: Bool = false
     @ObservationIgnored private nonisolated(unsafe) var observer: NSObjectProtocol?
 
     private init() {
@@ -141,18 +144,65 @@ final class PilotMailBridgeClient {
         }
     }
 
+    private static var pairedTokenURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/PilotMap/pilotmail-bridge.token")
+    }
+
+    func receivePairedToken(_ rawToken: String) {
+        let token = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard token.count >= 32 else { return }
+        cachedBridgeToken = token
+        let url = Self.pairedTokenURL
+        let fm = FileManager.default
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if (try? Data(token.utf8).write(to: url, options: .atomic)) != nil {
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+        pairingInFlight = false
+        let waiters = pendingTokenContinuations
+        pendingTokenContinuations.removeAll()
+        for cont in waiters {
+            cont.resume(returning: token)
+        }
+    }
+
+    private func requestTokenFromPilotMail() async -> String? {
+        await withCheckedContinuation { cont in
+            pendingTokenContinuations.append(cont)
+            guard !pairingInFlight else { return }
+            pairingInFlight = true
+            DistributedNotificationCenter.default().postNotificationName(
+                Self.tokenRequestNotification,
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard let self, self.pairingInFlight else { return }
+                self.pairingInFlight = false
+                let waiters = self.pendingTokenContinuations
+                self.pendingTokenContinuations.removeAll()
+                for waiter in waiters {
+                    waiter.resume(returning: nil)
+                }
+            }
+        }
+    }
+
     private func loadBridgeToken(forceReload: Bool = false) -> String? {
         if !forceReload, let cachedBridgeToken, !cachedBridgeToken.isEmpty {
             return cachedBridgeToken
         }
         let home = FileManager.default.homeDirectoryForCurrentUser
         let candidates = [
-            home.appendingPathComponent("Library/Containers/com.ErikSebellinRoss.PilotMail/Data/Library/Application Support/PilotMail/bridge-token.secret"),
+            Self.pairedTokenURL,
             home.appendingPathComponent("Library/Application Support/PilotMail/bridge-token.secret")
         ]
         for url in candidates {
             if let token = try? String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-               !token.isEmpty {
+               token.count >= 32 {
                 cachedBridgeToken = token
                 return token
             }
@@ -182,6 +232,8 @@ final class PilotMailBridgeClient {
             let (data, response) = try await session.data(for: req)
             if let http = response as? HTTPURLResponse {
                 if http.statusCode == 401 && attempt == 0 {
+                    cachedBridgeToken = nil
+                    _ = await requestTokenFromPilotMail()
                     continue
                 }
                 if !(200...299).contains(http.statusCode) {

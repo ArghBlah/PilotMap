@@ -21,6 +21,14 @@ final class PilotMapAppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func handleIncoming(url: URL) {
+        if url.scheme?.lowercased() == "pilotmap",
+           let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           comps.host?.lowercased() == "pair-bridge" {
+            if let token = comps.queryItems?.first(where: { $0.name == "token" })?.value {
+                PilotMailBridgeClient.shared.receivePairedToken(token)
+            }
+            return
+        }
         if let last = lastHandledURL,
            last.url == url,
            Date().timeIntervalSince(last.at) < 0.5 {
@@ -84,7 +92,9 @@ struct PilotMapApp: App {
                 .onOpenURL { url in
                     appDelegate.handleIncoming(url: url)
                 }
+                .handlesExternalEvents(preferring: Set(["*"]), allowing: Set(["*"]))
         }
+        .handlesExternalEvents(matching: Set(["open", "capture-email"]))
         .defaultSize(width: 1320, height: 820)
         .commands {
             CommandGroup(replacing: .newItem) {

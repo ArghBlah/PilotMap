@@ -165,6 +165,10 @@
 - **Polished Editors & Better iPhone Parity** — synchronized Gantt vertical scrolling with readable Light Mode bar labels, safer Document Workbench RTF/XLSX editing, Undo coalescing & iPhone Undo button, delete/restore confirmations, haptics, richer iPhone canvas rendering (spines, swimlane titles, boundary labels, elbow edges, arrowheads, callouts, summary brackets, SmartRules), VoiceOver support, layout-independent keyboard shortcuts, Reduce Motion support, and **"Copy Diagnostics"** buttons
 - **Cleaner Codebase & Release Tooling** — split `InspectorView.swift` into per-tab files, consolidated `ContentView.swift` sheets into one enum, unified single-source versioning in `project.yml`, added `Localizable.xcstrings`, `.swiftlint.yml`, GitHub Actions CI (`.github/workflows/ci.yml`), and expanded unit tests to **63 / 63** passing (including mocked Dropbox retry and diagnostics buffer tests)
 
+### ✅ `v1.8.1` — PilotMail Connection & Pairing Fix
+- **Automatic Silent Pairing Between PilotMap & PilotMail** — macOS privacy protections prevented PilotMap from reading PilotMail's secret passcode file inside PilotMail's sandboxed folder (causing `error -1011` when sending emails and leaving new to-dos stuck at *"Waiting for PilotMail"*). PilotMail now hands the secret passcode to PilotMap automatically and silently behind the scenes, and PilotMap saves it in its own private folder so emails and to-dos sync seamlessly *(requires rebuilding PilotMail)*
+- **Extra Local-Connection Safety** — PilotMail now also blocks `OPTIONS`, browser referrer/fetch headers, and unexpected `Host` headers on its local connection
+
 ---
 
 ## Remaining Post-V1 Roadmap (0 Features)
